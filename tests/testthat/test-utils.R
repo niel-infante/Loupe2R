@@ -29,27 +29,6 @@ test_that(".derive_sample_name handles a path with no extension", {
   expect_equal(.derive_sample_name("sample_no_ext"), "sample_no_ext")
 })
 
-test_that(".align_positions reindexes to the requested cell order", {
-  pos <- data.frame(
-    barcode = c("bc2", "bc1", "bc3"),
-    value   = c(20, 10, 30),
-    stringsAsFactors = FALSE
-  )
-  aligned <- .align_positions(pos, c("bc1", "bc2", "bc3"))
-  expect_equal(rownames(aligned), c("bc1", "bc2", "bc3"))
-  expect_equal(aligned$value, c(10, 20, 30))
-})
-
-test_that(".align_positions produces NA rows for cell names absent from pos", {
-  pos <- data.frame(
-    barcode = c("bc1", "bc2"),
-    value   = c(10, 20),
-    stringsAsFactors = FALSE
-  )
-  aligned <- .align_positions(pos, c("bc1", "bc_missing"))
-  expect_equal(aligned$value, c(10, NA))
-})
-
 # .image_memory_table -- fake results shaped exactly as reticulate hands
 # back cloupe_extract$estimate_image_memory()'s Python list-of-dicts: NULL
 # for native px_per_bin, image_size as a 2-element list (Python tuples

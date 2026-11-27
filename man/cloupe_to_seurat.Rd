@@ -29,11 +29,15 @@ derives the name from the .cloupe filename.}
 
 \item{include_image}{Whether to extract and embed the tissue image.}
 
-\item{outdir}{Directory for intermediate extracted files.
-NULL = auto temp dir (deleted on return).}
+\item{outdir}{If given, also write the extracted data to this
+directory as Space Ranger-convention files (see
+\code{cloupe_extract.write_cloupe_data()}). Not needed
+to build the object, which is assembled entirely in
+memory; useful for interchange or debugging.}
 
-\item{keep_files}{If TRUE and outdir is NULL, keep intermediate files.
-Useful for debugging.}
+\item{keep_files}{If TRUE and outdir is NULL, write those files to a new
+temporary directory and keep it (its path is
+reported).}
 
 \item{condaenv}{Name of conda environment to activate before extraction
 (NULL = use current reticulate Python). Set this to
@@ -54,9 +58,9 @@ finest-grid bin (or per nominal 10um cell for
 cell-segmentation-mode files). Default 4 keeps the
 reconstructed image well clear of both a Python-side
 crash (Pillow's decompression-bomb guard tripping on
-reload) and an R-side one (\code{png::readPNG()}
-expanding a very large image to double precision and
-hitting R's vector memory limit) -- full
+reload) and an R-side one (the image is held in R as
+a double-precision array, and a very large one hits
+R's vector memory limit) -- full
 native-resolution reconstruction can be several
 billion pixels for a large capture area and is a real
 crash risk on both sides. Pass NULL for the old,
@@ -64,9 +68,19 @@ only-ever behavior: full native resolution, no
 resize. Ignored when \code{include_image = FALSE}.}
 }
 \value{
-A Seurat object with metadata columns \code{orig.ident} and
-\code{percent.mt} in addition to the standard \code{nFeature_Spatial}
-and \code{nCount_Spatial} fields.
+A Seurat object with metadata columns \code{orig.ident},
+\code{percent.mt}, \code{in_tissue}, \code{array_row},
+\code{array_col}, \code{pxl_row_in_fullres}, \code{pxl_col_in_fullres}
+in addition to the standard \code{nFeature_Spatial} and
+\code{nCount_Spatial} fields; Space Ranger clusterings as factors
+(prefix \code{sr_}, levels in the file's own order);
+\code{sr_in_secondary_analysis}; and any Loupe Browser cell tracks as
+factors with every label exactly as stored. Barcodes Space Ranger
+excluded from secondary analysis keep their counts and positions but have
+\code{NA} embeddings and cluster labels. \code{Misc()} holds
+\code{cloupe_format_info}, \code{cloupe_provenance},
+\code{bin_size_um} and \code{cloupe_column_names} (original names of
+the clustering and cell-track columns).
 }
 \description{
 Calls the Python package \href{https://github.com/niel-infante/Loupe2Py/tree/main/cloupe_extract}{cloupe_extract}
@@ -74,6 +88,14 @@ Calls the Python package \href{https://github.com/niel-infante/Loupe2Py/tree/mai
 Python/AnnData sibling) via reticulate to read the .cloupe binary, then
 assembles a Seurat object with the count matrix, spatial coordinates,
 tissue image, UMAP embedding, and Spaceranger cluster labels.
+}
+\details{
+The \code{.cloupe} file is read entirely in memory by
+\code{cloupe_extract}'s \code{read_cloupe()} and converted directly;
+nothing goes through intermediate text files. Up to Loupe2R 0.7.0 the
+data went through CSV and MTX text files, which took minutes on a large
+file, rounded positions to 4 decimals, and mangled labels (a comma
+split a column; \code{"01"} became 1).
 }
 \examples{
 \dontrun{

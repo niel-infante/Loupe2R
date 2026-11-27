@@ -92,7 +92,7 @@ Validated against `.cloupe` files with container/index format `9.0.0`, run forma
 
 ### Tissue image resolution
 
-The tissue image is reconstructed at a caller-controlled resolution, not always native. `cloupe_to_seurat()`'s `px_per_bin` (default `4`) sets the target resolution as output pixels per finest-grid bin (or nominal 10µm cell for cell-segmentation-mode files). A large Visium HD capture area's native resolution can run into several billion pixels — confirmed directly to crash `png::readPNG()` outright (R's double-precision vector memory limit) — so native resolution is no longer the default. Pass `px_per_bin = NULL` to opt back into full native-resolution reconstruction. `scale.factors$hires`/`$lowres` on the embedded image reflect the real resize ratio now (previously always `1.0`).
+The tissue image is reconstructed at a caller-controlled resolution, not always native. `cloupe_to_seurat()`'s `px_per_bin` (default `4`) sets the target resolution as output pixels per finest-grid bin (or nominal 10µm cell for cell-segmentation-mode files). A large Visium HD capture area's native resolution can run into several billion pixels — confirmed directly to crash R outright (the image is held as a double-precision array; R's vector memory limit) — so native resolution is no longer the default. Pass `px_per_bin = NULL` to opt back into full native-resolution reconstruction. `scale.factors$hires`/`$lowres` on the embedded image reflect the real resize ratio now (previously always `1.0`).
 
 ### AGPL dependency
 

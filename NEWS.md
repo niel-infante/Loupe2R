@@ -2,6 +2,15 @@
 
 Work for the JBT manuscript revision; see Loupe2Py's `improvements/paper-revision-roadmap.md`. The release number is decided at release time.
 
+## Major change: no more intermediate files
+
+- **`cloupe_to_seurat()` builds the object in memory from `cloupe_extract`'s `read_cloupe()`.** It no longer writes and re-reads MTX/CSV text (`Seurat::ReadMtx()`, `read.csv()`, `png::readPNG()`). On the public CRC sample (217 M nonzero counts, 516,880 bins), without the image, on an M1 Pro: **664 s / 10.4 GB max RSS (24.3 GB peak footprint) before; 33 s / 7.2 GB (10.7 GB) now**. With the image: 45 s / 7.5 GB. The Kidney sample takes 16 s. Checked against the official `filtered_feature_bc_matrix` in R: 0 differing entries on both samples, and identical nnz and total UMI.
+- **Labels arrive exactly as stored.** Cell tracks (Loupe Browser annotations) and Space Ranger clusterings are factors with levels in the file's own order (`Cluster 1, Cluster 2, ..., Cluster 10`). Labels with commas no longer split columns, and `"01"` no longer becomes `1`. Both had happened through the unquoted CSV and `read.csv()` type inference; reported by a JBT reviewer. Column names are still sanitised with `make.names()`; `Misc(srt, "cloupe_column_names")` maps them back to the originals.
+- **Positions are full double precision**, identical to Space Ranger's `tissue_positions.parquet`; they were previously rounded to 4 decimals.
+- The count matrix is built from the three scipy CSC arrays, freeing each Python copy as R takes it; reticulate's own conversion rejects int32 counts. The tissue image is converted in row blocks, so the final double array is the R-side peak.
+- `outdir` / `keep_files` now only mean "also write the extracted files"; they're not needed to build the object. Up-front run-time estimate and per-step timings, from `cloupe_extract`, replace "(may take several minutes)".
+- Imports: `png`, `jsonlite` (now only in Suggests) and `utils` dropped; `Matrix` added.
+
 ## Bug fixes
 
 - **The tissue image was misplaced relative to the spots by up to ~4 bins** (cloupe_extract's tile-stitching fix; see its `NEWS.md`). Spot coordinates were always correct; the embedded image was not. Re-extract any object made with an earlier version if you overlay spots on the image.

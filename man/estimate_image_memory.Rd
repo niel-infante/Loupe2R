@@ -38,8 +38,8 @@ A data.frame with one row per requested \code{px_per_bin}:
 file's native resolution already is, so no downsampling actually
 happens (see \code{target_image_size()} in \code{cloupe_extract}).}
 \item{python_peak_gb}{Approximate Pillow-side peak, in GB.}
-\item{r_reload_peak_gb}{Approximate \code{png::readPNG()} reload
-peak, in GB -- the tighter constraint in practice.}
+\item{r_reload_peak_gb}{Approximate size of the R-side double image
+array, in GB -- the tighter constraint in practice.}
 }
 }
 \description{
@@ -55,18 +55,20 @@ committing to a real \code{cloupe_to_seurat()} call.
 This is scoped to the tissue image specifically, not total memory use.
 The non-image part (count matrix, barcodes, coordinates) doesn't vary
 with resolution choice, and for real Visium HD datasets in the
-few-hundred-thousand-barcode range has been measured at roughly 6-10 GB
-peak RSS regardless (see \code{cloupe_to_seurat()}'s own documentation).
+few-hundred-thousand-barcode range has been measured at about 7 GB max
+RSS regardless (the public CRC sample: 516,880 bins, 217 M nonzero
+counts, \code{cloupe_to_seurat()} without the image).
 The image is the part a caller actually has a lever over via
 \code{px_per_bin}, which is what this function reports on.
 
 Two memory numbers are reported per resolution, since they come from two
 different, separately crash-prone steps: \code{python_peak_gb} is
 \code{cloupe_extract}'s own stitching peak (Pillow), while
-\code{r_reload_peak_gb} models \code{png::readPNG()}'s double-precision
-expansion when the resulting image is loaded back into this package's
-Seurat object -- the tighter constraint in practice, and the step that
-has actually crashed on a real oversized image (see this package's own
+\code{r_reload_peak_gb} models the double-precision array (8 bytes per
+pixel channel) the image becomes in this package's Seurat object -- the
+tighter constraint in practice, and the step that has actually crashed on
+a real oversized image (then via \code{png::readPNG()}; the image is now
+converted from Python in row blocks, so the final array is the peak) (see this package's own
 \code{px_per_bin} documentation on \code{\link{cloupe_to_seurat}}).
 Both are approximations from a formula, not profiled measurements.
 }

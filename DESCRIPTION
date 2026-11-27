@@ -16,13 +16,12 @@ Encoding: UTF-8
 Imports:
     Seurat (>= 5.0.0),
     SeuratObject,
+    Matrix,
     methods,
-    reticulate,
-    png,
-    jsonlite,
-    utils
+    reticulate
 Suggests:
     testthat (>= 3.0.0),
+    jsonlite,
     knitr,
     rmarkdown,
     arrow,
@@ -31,7 +30,6 @@ Suggests:
     sf
 Config/testthat/edition: 3
 VignetteBuilder: knitr
-RoxygenNote: 8.0.0
 Roxygen: list(markdown = TRUE)
 SystemRequirements: Python (>= 3.9) with the cloupe_extract package
     (https://github.com/niel-infante/Loupe2Py/tree/main/cloupe_extract),
@@ -42,3 +40,4 @@ SystemRequirements: Python (>= 3.9) with the cloupe_extract package
     binary parser, so no further Python-side setup is needed. Installing
     'loupe2py' (the Python/AnnData sibling package) also installs
     cloupe_extract automatically, since loupe2py depends on it.
+Config/roxygen2/version: 8.1.1

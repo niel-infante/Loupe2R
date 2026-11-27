@@ -1,0 +1,119 @@
+# .seurat_from_cloupe_data() and its conversion helpers, on a synthetic
+# cloupe_extract CloupeData built in Python -- no real .cloupe file needed,
+# only a Python environment with cloupe_extract (skipped otherwise).
+#
+# Labels are deliberately hostile to CSV and type inference: up to 0.7.0
+# they went through an unquoted CSV and read.csv() type inference (a comma
+# split a column, "01" became 1). They must now arrive exactly as stored.
+
+skip_if_no_cloupe_extract <- function() {
+  skip_if_not(reticulate::py_available(initialize = TRUE) &&
+                reticulate::py_module_available("cloupe_extract"),
+              "Python with cloupe_extract not available")
+}
+
+hostile <- c("01", "Tumor, invasive", "He said \"hi\"", "multi\nline",
+             "Ünïcødé ✓", "NA", "TRUE")
+
+make_synthetic_cloupe_data <- function() {
+  reticulate::py_run_string('
+import numpy as np, scipy.sparse
+from cloupe_extract.model import CloupeData, Labels
+HOSTILE = ["01", "Tumor, invasive", "He said \\"hi\\"", "multi\\nline",
+           "\\u00dcn\\u00efc\\u00f8d\\u00e9 \\u2713", "NA", "TRUE"]
+img = np.zeros((5, 4, 3), dtype=np.uint8)
+img[:, :, 0] = np.arange(5)[:, None] * 50          # row gradient in red
+img[:, :, 2] = 255
+_cloupe_test_data = CloupeData(
+    counts=scipy.sparse.csc_matrix(np.array([[1, 0, 2], [0, 3, 0], [4, 0, 5]], dtype=np.int32)),
+    barcodes=["bc1", "bc2", "bc3"],
+    feature_ids=["G1", "G2", "G3"],
+    feature_names=["Gene1", "Gene1", "MT-CO1"],
+    feature_types=["Gene Expression"] * 3,
+    pxl_row=np.array([100.0, 200.0, 300.0]),
+    pxl_col=np.array([10.123456789, 20.5, 30.25]),
+    array_row=np.array([1, 3, 5], dtype=np.int32),
+    array_col=np.array([2, 4, 6], dtype=np.int32),
+    has_spatial=True,
+    scalefactors={"tissue_hires_scalef": 0.01, "tissue_lowres_scalef": 0.01,
+                  "fiducial_diameter_fullres": 32.0, "spot_diameter_fullres": 32.0,
+                  "microns_per_pixel": 0.25, "bin_size_um": 8.0},
+    image=img,
+    embeddings={"UMAP": np.array([[1.0, 2.0], [3.0, 4.0], [np.nan, np.nan]])},
+    in_secondary_analysis=np.array([True, True, False]),
+    clusterings={"Graph-based": Labels(np.array([1, 0, -1], dtype=np.int32),
+                                       ["Cluster 1", "Cluster 2", "Cluster 10"])},
+    celltracks={"Pathologist, v2": Labels(np.array([0, 1, 6], dtype=np.int32), HOSTILE),
+                "Region": Labels(np.array([3, -1, 4], dtype=np.int32), HOSTILE)},
+    format_info={"versions": {"container": "9.0.0"}, "warnings": [],
+                 "provenance": {"sample_name": "S1", "pipeline_version": None}},
+)
+', convert = FALSE)
+  reticulate::import_main(convert = FALSE)$`_cloupe_test_data`
+}
+
+test_that("count matrix arrives exactly as a dgCMatrix", {
+  skip_if_no_cloupe_extract()
+  srt <- .seurat_from_cloupe_data(make_synthetic_cloupe_data(), "S1")
+  m <- SeuratObject::LayerData(srt, assay = "Spatial", layer = "counts")
+  expect_s4_class(m, "dgCMatrix")
+  expect_equal(unname(as.matrix(m)), matrix(c(1, 0, 4, 0, 3, 0, 2, 0, 5), 3))
+  expect_equal(colnames(m), c("bc1", "bc2", "bc3"))
+  expect_equal(rownames(m), c("Gene1", "Gene1.1", "MT-CO1"))  # make.unique, as ReadMtx did
+  expect_equal(unname(srt$percent.mt), c(80, 0, 500 / 7))
+})
+
+test_that("positions are exact (no 4-decimal rounding)", {
+  skip_if_no_cloupe_extract()
+  srt <- .seurat_from_cloupe_data(make_synthetic_cloupe_data(), "S1")
+  expect_identical(unname(srt$pxl_col_in_fullres), c(10.123456789, 20.5, 30.25))
+  expect_identical(unname(srt$array_row), c(1L, 3L, 5L))
+})
+
+test_that("cell-track labels arrive exactly, as factors in file order", {
+  skip_if_no_cloupe_extract()
+  srt <- .seurat_from_cloupe_data(make_synthetic_cloupe_data(), "S1")
+  path <- srt$Pathologist..v2
+  expect_s3_class(path, "factor")
+  expect_identical(as.character(unname(path)), c("01", "Tumor, invasive", "TRUE"))
+  expect_identical(levels(path), hostile)            # "NA" is a level, not missing
+  region <- unname(srt$Region)
+  expect_identical(as.character(region[c(1, 3)]), c("multi\nline", hostile[5]))
+  expect_true(is.na(region[2]))
+  expect_identical(Seurat::Misc(srt, "cloupe_column_names")$Pathologist..v2,
+                   "Pathologist, v2")
+})
+
+test_that("clusterings keep file order and NA for excluded barcodes", {
+  skip_if_no_cloupe_extract()
+  srt <- .seurat_from_cloupe_data(make_synthetic_cloupe_data(), "S1")
+  cl <- srt$sr_Graph.based
+  expect_identical(levels(cl), c("Cluster 1", "Cluster 2", "Cluster 10"))
+  expect_identical(as.character(unname(cl[1:2])), c("Cluster 2", "Cluster 1"))
+  expect_true(is.na(cl[3]))
+  expect_identical(unname(srt$sr_in_secondary_analysis), c(TRUE, TRUE, FALSE))
+  emb <- Seurat::Embeddings(srt, "umap")
+  expect_true(all(is.na(emb[3, ])))
+  expect_equal(unname(emb[1, ]), c(1, 2))
+})
+
+test_that("tissue image converts blockwise to the readPNG layout", {
+  skip_if_no_cloupe_extract()
+  d <- make_synthetic_cloupe_data()
+  img <- .image_from_py(d$image, rows_per_block = 2L)   # forces 3 blocks
+  expect_identical(dim(img), c(5L, 4L, 3L))
+  expect_equal(img[, 1, 1], (0:4) * 50 / 255)
+  expect_true(all(img[, , 3] == 1))
+  srt <- .seurat_from_cloupe_data(d, "S1")
+  expect_true("slice1" %in% Seurat::Images(srt))
+  expect_equal(Seurat::Misc(srt, "cloupe_provenance"), list(sample_name = "S1"))
+  expect_equal(Seurat::Misc(srt, "bin_size_um"), 8)
+})
+
+test_that(".factor_from_labels falls back to character for duplicate categories", {
+  skip_if_no_cloupe_extract()
+  model <- reticulate::import("cloupe_extract.model", convert = FALSE)
+  np <- reticulate::import("numpy", convert = FALSE)
+  lab <- model$Labels(np$array(c(0L, 1L, -1L), dtype = "int32"), list("a", "a"))
+  expect_identical(.factor_from_labels(lab), c("a", "a", NA))
+})

@@ -1,0 +1,270 @@
+# Conversion of cloupe_extract's in-memory CloupeData (Python, via
+# reticulate) into a Seurat object. Split out of cloupe_to_seurat() so it can
+# be tested on synthetic CloupeData without a real .cloupe file.
+#
+# Every Python value is converted explicitly (the module is imported with
+# convert = FALSE): automatic conversion would copy whole large arrays at
+# once, and reticulate's own scipy -> dgCMatrix conversion rejects int32
+# count data outright ("'x' slot is not of type double").
+
+.py <- function(x) reticulate::py_to_r(x)
+
+#' Import cloupe_extract without automatic conversion of results
+#' @noRd
+.import_cloupe_extract <- function() {
+  tryCatch(
+    reticulate::import("cloupe_extract", convert = FALSE),
+    error = function(e) stop(
+      "Failed to import cloupe_extract. Install it with:\n",
+      "  pip install \"cloupe_extract @ git+https://github.com/niel-infante/Loupe2Py.git#subdirectory=cloupe_extract\"\n",
+      "into the Python environment reticulate will use (numpy, scipy, and\n",
+      "Pillow are pulled in automatically as cloupe_extract dependencies; no\n",
+      "separate cloupe-parser install or path configuration is needed). This\n",
+      "is also installed automatically if you instead `pip install loupe2py`\n",
+      "(the Python/AnnData sibling package, which depends on cloupe_extract).\n\n",
+      "Original error: ", conditionMessage(e),
+      call. = FALSE
+    )
+  )
+}
+
+#' CloupeData's count matrix (scipy CSC, features x barcodes) -> dgCMatrix
+#'
+#' Built from its three arrays rather than by reticulate's conversion, which
+#' requires float64 data. Indices are 0-based in both scipy and dgCMatrix.
+#'
+#' Memory: the arrays come across one at a time, and every Python reference
+#' to each is dropped (and R's gc() run, which fires reticulate's finalizers)
+#' as soon as R has its own copy -- including the CloupeData's own `counts`
+#' attribute, which is set to None. So the Python and R copies of the
+#' matrix never coexist in full; on a 216M-nonzero matrix that is the
+#' difference between a ~2 GB and a ~4 GB overlap.
+#' @noRd
+.dgc_from_py_csc <- function(d, rownames, colnames) {
+  csc <- d$counts
+  dims <- as.integer(unlist(.py(csc$shape)))
+  i_py <- csc$indices
+  p_py <- csc$indptr
+  x_py <- csc$data
+  reticulate::py_set_attr(d, "counts", NULL)
+  rm(csc)
+  # 1-D numpy arrays arrive as 1-D R arrays (with a dim attribute), which
+  # dgCMatrix slots reject; drop it in place rather than copying.
+  i <- .py(i_py); rm(i_py); dim(i) <- NULL
+  p <- .py(p_py); rm(p_py); dim(p) <- NULL
+  invisible(gc())
+  x <- .py(x_py); rm(x_py); dim(x) <- NULL
+  invisible(gc())
+  storage.mode(x) <- "double"
+  storage.mode(i) <- "integer"
+  storage.mode(p) <- "integer"
+  methods::new("dgCMatrix", i = i, p = p, x = x, Dim = dims,
+               Dimnames = list(rownames, colnames))
+}
+
+#' Python uint8 image (height, width, 3) -> R double array in [0, 1]
+#'
+#' Converted in blocks of rows, so R's peak is the final double array plus
+#' one small block, matching what estimate_image_memory()'s
+#' r_reload_peak_gb models -- not that plus a full-size integer copy.
+#' Same layout and value range png::readPNG() produced before.
+#' @noRd
+.image_from_py <- function(img, rows_per_block = 512L) {
+  shape <- as.integer(unlist(.py(img$shape)))
+  builtins <- reticulate::import_builtins(convert = FALSE)
+  out <- array(0, dim = shape)
+  for (r0 in seq(0L, shape[1] - 1L, by = rows_per_block)) {
+    r1 <- min(r0 + rows_per_block, shape[1])
+    block <- .py(img$`__getitem__`(builtins$slice(r0, r1)))
+    out[(r0 + 1L):r1, , ] <- block / 255
+  }
+  out
+}
+
+#' cloupe_extract Labels (codes + categories) -> factor
+#'
+#' Labels are kept exactly as stored ("01" stays "01", commas and quotes
+#' intact), levels in the file's own order, code -1 -> NA.
+#' @noRd
+.factor_from_labels <- function(labels) {
+  codes <- as.integer(.py(labels$codes))
+  cats <- as.character(unlist(.py(labels$categories)))
+  idx <- codes + 1L
+  idx[idx == 0L] <- NA_integer_
+  if (anyDuplicated(cats)) {
+    # Can't be factor levels; fall back to a plain character column.
+    return(cats[idx])
+  }
+  structure(idx, levels = cats, class = "factor")
+}
+
+#' Build the Seurat object from a (Python) CloupeData
+#'
+#' @param d             A cloupe_extract CloupeData Python object.
+#' @param sample_name   Value for orig.ident.
+#' @param assay_name    Assay name.
+#' @param slice_name    Image slot name.
+#' @noRd
+.seurat_from_cloupe_data <- function(d, sample_name, assay_name = "Spatial",
+                                     slice_name = "slice1") {
+  barcodes <- as.character(unlist(.py(d$barcodes)))
+  feature_names <- as.character(unlist(.py(d$feature_names)))
+
+  # Count matrix. Feature names made unique the same way Seurat::ReadMtx()
+  # (unique.features = TRUE) did before.
+  # (also frees the Python copy of the matrix as it goes; d$counts is None after)
+  mat <- .dgc_from_py_csc(d, make.unique(feature_names), barcodes)
+
+  pxl_row <- as.numeric(.py(d$pxl_row))
+  pxl_col <- as.numeric(.py(d$pxl_col))
+  meta <- data.frame(
+    in_tissue          = rep(1L, length(barcodes)),
+    array_row          = as.integer(.py(d$array_row)),
+    array_col          = as.integer(.py(d$array_col)),
+    pxl_row_in_fullres = pxl_row,
+    pxl_col_in_fullres = pxl_col,
+    row.names          = barcodes
+  )
+  srt <- Seurat::CreateSeuratObject(counts = mat, assay = assay_name, meta.data = meta)
+  rm(mat)
+
+  srt$orig.ident <- sample_name
+  Seurat::Idents(srt) <- "orig.ident"
+  mt_pat <- .detect_mt_pattern(rownames(srt))
+  srt[["percent.mt"]] <- Seurat::PercentageFeatureSet(srt, pattern = mt_pat,
+                                                       assay = assay_name)
+  srt$percent.mt[is.na(srt$percent.mt)] <- 0
+
+  # ------------------------------------------------------------------
+  # Format-version provenance. With version_check = TRUE (default),
+  # read_cloupe() already aborted if anything was unvalidated -- so warnings
+  # here only appear when the caller explicitly passed version_check =
+  # FALSE and accepted that risk.
+  # ------------------------------------------------------------------
+  fmt_info <- .py(d$format_info)
+  if (length(fmt_info$warnings) > 0) {
+    warning(
+      "Unvalidated .cloupe format version(s) detected (proceeding because ",
+      "version_check = FALSE):\n  ",
+      paste(unlist(fmt_info$warnings), collapse = "\n  "),
+      "\nExtraction proceeded, but you are responsible for independently ",
+      "verifying results with extra scrutiny. See the package README for ",
+      "the list of validated format versions.",
+      call. = FALSE
+    )
+  }
+  Seurat::Misc(srt, "cloupe_format_info") <- fmt_info$versions
+  # What the file records about its own origin (sample name, pipeline,
+  # image source). Space Ranger's version is NOT recorded in .cloupe files,
+  # so pipeline_version is normally absent.
+  if (!is.null(fmt_info$provenance)) {
+    Seurat::Misc(srt, "cloupe_provenance") <- Filter(Negate(is.null), fmt_info$provenance)
+  }
+  sf <- .py(d$scalefactors)
+  if (!is.null(sf[["bin_size_um"]])) {
+    Seurat::Misc(srt, "bin_size_um") <- sf[["bin_size_um"]]
+  }
+
+  # ------------------------------------------------------------------
+  # Tissue image
+  # ------------------------------------------------------------------
+  if (.py(d$has_spatial) && .py(d$has_image)) {
+    img_arr  <- .image_from_py(d$image)
+    reticulate::py_set_attr(d, "image", NULL)
+    hires_sf <- sf[["tissue_hires_scalef"]]
+    spot_d   <- sf[["spot_diameter_fullres"]]
+
+    # Store raw, unscaled fullres pixel coordinates (Seurat's own convention
+    # per GetTissueCoordinates()/Read10X_Coordinates() -- scaling to whatever
+    # raster is displayed happens at plot time, not at construction time).
+    # spot = spot_d * hires_sf: spot_d is in fullres pixel units, hires_sf
+    # rescales it to the embedded raster's own pixel units for plotting.
+    coords_df <- data.frame(
+      tissue   = 1L,
+      row      = meta$array_row,
+      col      = meta$array_col,
+      imagerow = pxl_row,
+      imagecol = pxl_col,
+      row.names = barcodes
+    )
+    scale_facs <- Seurat::scalefactors(
+      spot     = spot_d * hires_sf,
+      fiducial = spot_d * hires_sf,
+      hires    = hires_sf,
+      lowres   = sf[["tissue_lowres_scalef"]]
+    )
+    image_obj <- tryCatch(
+      methods::new("VisiumV2", image = img_arr, scale.factors = scale_facs,
+                   coordinates = coords_df, assay = assay_name,
+                   key = paste0(slice_name, "_")),
+      error = function(e)
+        methods::new("VisiumV1", image = img_arr, scale.factors = scale_facs,
+                     coordinates = coords_df, assay = assay_name,
+                     key = paste0(slice_name, "_"))
+    )
+    # Modern Seurat/SeuratObject (>= 5.4) resolves which image(s) to plot
+    # per-assay automatically; no "default image" to set.
+    srt[[slice_name]] <- image_obj
+    rm(img_arr)
+  }
+
+  # ------------------------------------------------------------------
+  # Non-spatial embeddings (UMAP, ...) as DimReduc objects
+  # ------------------------------------------------------------------
+  emb <- .py(d$embeddings)
+  for (pn in names(emb)) {
+    embed <- as.matrix(emb[[pn]])
+    key <- paste0(tolower(pn), "_")
+    colnames(embed) <- paste0(key, seq_len(ncol(embed)))
+    rownames(embed) <- barcodes
+    srt[[tolower(pn)]] <- Seurat::CreateDimReducObject(
+      embeddings = embed, key = key, assay = assay_name
+    )
+  }
+  if (length(emb) > 0) {
+    message(sprintf("Added reductions: %s", paste(tolower(names(emb)), collapse = ", ")))
+    # Barcodes Space Ranger excluded from secondary analysis have NA
+    # embeddings and no cluster label (they are absent from its own
+    # analysis/ outputs); flag them rather than drop them, since their
+    # counts and positions are still real.
+    in_sec <- as.logical(.py(d$in_secondary_analysis))
+    srt$sr_in_secondary_analysis <- in_sec
+    if (any(!in_sec))
+      message(sprintf(paste0(
+        "%d barcode(s) were excluded from Space Ranger's secondary analysis: ",
+        "NA embeddings, no cluster label (see sr_in_secondary_analysis)"),
+        sum(!in_sec)))
+  }
+
+  # ------------------------------------------------------------------
+  # Space Ranger clusterings and user cell tracks (Loupe Browser
+  # annotations) as factors, labels exactly as stored. Column names are
+  # sanitised with make.names() as before; the original names are kept in
+  # Misc(srt, "cloupe_column_names").
+  # ------------------------------------------------------------------
+  column_names <- character(0)
+  clusterings <- .py(d$clusterings)
+  for (cn in names(clusterings)) {
+    col <- paste0("sr_", make.names(cn))
+    srt[[col]] <- .factor_from_labels(clusterings[[cn]])
+    column_names[col] <- cn
+  }
+  if (length(clusterings) > 0)
+    message(sprintf("Added %d Spaceranger clustering(s) (prefix 'sr_')", length(clusterings)))
+
+  celltracks <- .py(d$celltracks)
+  for (cn in names(celltracks)) {
+    col <- make.names(cn)
+    if (col %in% colnames(srt[[]]))
+      warning(sprintf("Cell track '%s' overwrites existing metadata column '%s'", cn, col),
+              call. = FALSE)
+    srt[[col]] <- .factor_from_labels(celltracks[[cn]])
+    column_names[col] <- cn
+  }
+  if (length(celltracks) > 0)
+    message(sprintf("Added %d user cell track(s)", length(celltracks)))
+  if (length(column_names) > 0)
+    Seurat::Misc(srt, "cloupe_column_names") <- as.list(column_names)
+
+  srt
+}

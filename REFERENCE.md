@@ -23,16 +23,24 @@ cloupe_to_seurat(
 )
 ```
 
-Imports one `.cloupe` file — Visium HD, in either binned or cell-segmentation mode — into a `Seurat` object. Calls out to [`cloupe_extract`](https://github.com/niel-infante/Loupe2Py/tree/main/cloupe_extract) via `reticulate` to do the actual `.cloupe` parsing, then assembles the count matrix, spatial coordinates, tissue image, UMAP/other embeddings, Space Ranger graph/k-means clusterings (stored as `sr_`-prefixed metadata columns), and any user-created Loupe Browser cell tracks into the returned object. Also stashes `bin_size_um` and `cloupe_format_info` via `Seurat::Misc()` for provenance, and computes `percent.mt`.
+Imports one `.cloupe` file — Visium HD, in either binned or cell-segmentation mode — into a `Seurat` object. Calls [`cloupe_extract`](https://github.com/niel-infante/Loupe2Py/tree/main/cloupe_extract)'s `read_cloupe()` via `reticulate`, which parses the `.cloupe` file entirely in memory; nothing goes through intermediate text files. It then converts the result directly into the returned object:
+- the count matrix, as a `dgCMatrix`;
+- spatial coordinates at full precision, and the tissue image;
+- UMAP and other embeddings;
+- Space Ranger graph/k-means clusterings, as `sr_`-prefixed factor columns with levels in the file's own order;
+- `sr_in_secondary_analysis`;
+- any user-created Loupe Browser cell tracks, as factors with labels exactly as stored.
+
+It also computes `percent.mt` and stashes `bin_size_um`, `cloupe_format_info`, `cloupe_provenance` and `cloupe_column_names` via `Seurat::Misc()` for provenance. Barcodes Space Ranger excluded from secondary analysis have `NA` embeddings and cluster labels.
 
 - `cloupe_path` — path to the `.cloupe` file.
 - `sample_name` — stored in `orig.ident`; defaults to the `.cloupe` filename with its extension stripped.
 - `assay_name`, `slice_name` — names for the Seurat assay and image slot.
 - `include_image` — whether to reconstruct and embed the tissue image.
-- `outdir`, `keep_files` — control where intermediate extracted files go; `NULL`/`FALSE` uses an auto-deleted temp directory.
+- `outdir`, `keep_files` — optionally also write the extracted data as Space Ranger-convention files. `outdir` writes them there. `keep_files = TRUE` with no `outdir` writes them to a new temporary directory and keeps it. Neither is needed to build the object.
 - `condaenv` — reticulate conda environment to activate first, if not already configured.
 - `version_check` — if `TRUE` (default), abort with an error when the file reports a `.cloupe` internal format version outside the validated set, before extracting anything. `FALSE` proceeds anyway (an R `warning()` is raised instead); you're then responsible for independently verifying the result.
-- `px_per_bin` — target tissue-image resolution, as output pixels per finest-grid bin (or per nominal 10µm cell for cell-segmentation-mode files). Default `4` keeps the reconstructed image well clear of both a Python-side crash (Pillow's decompression-bomb guard) and an R-side one (`png::readPNG()` hitting R's vector memory limit) on large capture areas. Pass `NULL` for the old, only-ever behavior: full native resolution, no resize. Ignored when `include_image = FALSE`.
+- `px_per_bin` — target tissue-image resolution, as output pixels per finest-grid bin (or per nominal 10µm cell for cell-segmentation-mode files). Default `4` keeps the reconstructed image well clear of both a Python-side crash (Pillow's decompression-bomb guard) and an R-side one (the image is held as a double-precision R array, and a very large one hits R's vector memory limit) on large capture areas. Pass `NULL` for the old, only-ever behavior: full native resolution, no resize. Ignored when `include_image = FALSE`.
 
 Returns a `Seurat` object.
 
@@ -54,6 +62,10 @@ Not exported, not documented with a `?` help page, no compatibility guarantee �
 |---|---|---|
 | `.detect_mt_pattern(gene_names)` | `R/utils.R` | Returns `"^MT-"` if any gene name starts with `MT-` (human convention), else `"^mt-"` (mouse convention) — even if nothing actually matches, in which case `percent.mt` ends up 0. Used by `cloupe_to_seurat()`. |
 | `.derive_sample_name(cloupe_path)` | `R/utils.R` | Strips the directory and final extension from a `.cloupe` path to derive the default `sample_name`. |
-| `.align_positions(pos, cell_names)` | `R/utils.R` | Reindexes a `data.frame` with a `barcode` column to a given cell-name order — used to align `tissue_positions.csv` rows to the count matrix's column order. |
+| `.seurat_from_cloupe_data(d, sample_name, assay_name, slice_name)` | `R/cloupe_data.R` | Builds the `Seurat` object from a Python `CloupeData`; `cloupe_to_seurat()` minus the file reading, so it can be tested on synthetic data. |
+| `.dgc_from_py_csc(d, rownames, colnames)` | `R/cloupe_data.R` | Builds a `dgCMatrix` from the CloupeData's scipy CSC arrays, one at a time, freeing each Python copy as it goes (reticulate's own conversion rejects int32 counts). |
+| `.image_from_py(img, rows_per_block)` | `R/cloupe_data.R` | Converts the uint8 numpy image to the `[0, 1]` double array Seurat expects, in row blocks so the final array is the peak. |
+| `.factor_from_labels(labels)` | `R/cloupe_data.R` | `cloupe_extract` `Labels` (codes + categories) → factor; code −1 → `NA`; character fallback if categories repeat. |
+| `.import_cloupe_extract()` | `R/cloupe_data.R` | Imports `cloupe_extract` with automatic conversion off, with an install hint on failure. |
 | `.warn_if_bin_counts_inconsistent(objs, bin_um)` | `R/combine_cloupe_bins.R` | Called by `combine_cloupe_bins()`; warns if the bin-count ratio between two resolutions doesn't match what's expected for the same tissue area. |
 | `.onAttach(libname, pkgname)` | `R/zzz.R` | R package lifecycle hook, run automatically once when the package is loaded via `library(Loupe2R)` — prints the startup caution about the reverse-engineered `.cloupe` format. Not something you call directly. |

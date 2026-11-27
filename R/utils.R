@@ -23,23 +23,6 @@
   sub("\\.[^.]+$", "", basename(cloupe_path))
 }
 
-#' Align a tissue-positions data.frame to a set of cell names
-#'
-#' Internal. Sets `pos`'s rownames from its `barcode` column, then reindexes
-#' it to `cell_names` (the count matrix's column order), so downstream
-#' metadata assignment lines up one-to-one with the assay's cells.
-#'
-#' @param pos A data.frame with a `barcode` column (e.g. read from
-#'   tissue_positions.csv).
-#' @param cell_names Character vector of cell/barcode names to align to,
-#'   typically `colnames(mat)`.
-#' @return `pos` reindexed to `cell_names`, with `cell_names` as rownames.
-#' @noRd
-.align_positions <- function(pos, cell_names) {
-  rownames(pos) <- pos$barcode
-  pos[cell_names, ]
-}
-
 #' Reshape estimate_image_memory()'s raw Python result into a data.frame
 #'
 #' Internal. `results` is what reticulate hands back from
