@@ -178,6 +178,13 @@ cloupe_to_seurat <- function(
       )
     }
     Seurat::Misc(srt, "cloupe_format_info") <- fmt_info$versions
+    # What the file records about its own origin (sample name, pipeline,
+    # image source). Space Ranger's version is NOT recorded in .cloupe
+    # files, so pipeline_version is normally absent.
+    if (!is.null(fmt_info$provenance)) {
+      prov <- Filter(Negate(is.null), fmt_info$provenance)
+      Seurat::Misc(srt, "cloupe_provenance") <- prov
+    }
   }
   if (!is.null(sf[["bin_size_um"]])) {
     Seurat::Misc(srt, "bin_size_um") <- sf[["bin_size_um"]]
@@ -244,16 +251,28 @@ cloupe_to_seurat <- function(
     proj <- read.csv(proj_path, row.names = 1, stringsAsFactors = FALSE)
     proj <- proj[colnames(srt), , drop = FALSE]
     proj_names <- unique(sub("_[0-9]+$", "", colnames(proj)))
+    excluded <- rep(TRUE, ncol(srt))
     for (pn in proj_names) {
       pn_cols <- grep(paste0("^", pn, "_[0-9]+$"), colnames(proj), value = TRUE)
       embed   <- as.matrix(proj[, pn_cols, drop = FALSE])
       key     <- paste0(tolower(pn), "_")
       colnames(embed) <- paste0(key, seq_len(ncol(embed)))
+      excluded <- excluded & rowSums(!is.na(embed)) == 0
       srt[[tolower(pn)]] <- Seurat::CreateDimReducObject(
         embeddings = embed, key = key, assay = assay_name
       )
     }
     message(sprintf("Added reductions: %s", paste(tolower(proj_names), collapse = ", ")))
+    # Barcodes Space Ranger excluded from secondary analysis have NA
+    # embeddings and no cluster label (they are absent from its own
+    # analysis/ outputs); flag them rather than drop them, since their
+    # counts and positions are still real.
+    srt$sr_in_secondary_analysis <- !excluded
+    if (any(excluded))
+      message(sprintf(paste0(
+        "%d barcode(s) were excluded from Space Ranger's secondary analysis: ",
+        "NA embeddings, no cluster label (see sr_in_secondary_analysis)"),
+        sum(excluded)))
   }
 
   # ------------------------------------------------------------------

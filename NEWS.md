@@ -1,3 +1,16 @@
+# Loupe2R (development version)
+
+Work for the JBT manuscript revision; see Loupe2Py's `improvements/paper-revision-roadmap.md`. The release number is decided at release time.
+
+## Bug fixes
+
+- **The tissue image was misplaced relative to the spots by up to ~4 bins** (cloupe_extract's tile-stitching fix; see its `NEWS.md`). Spot coordinates were always correct; the embedded image was not. Re-extract any object made with an earlier version if you overlay spots on the image.
+- **Barcodes excluded from Space Ranger's secondary analysis no longer sit at UMAP (0, 0) in an "Unassigned" cluster.** Their `umap` embeddings are `NA` and their `sr_*` cluster labels are `NA`, matching Space Ranger's own `analysis/` outputs, which omit them. New logical metadata column `sr_in_secondary_analysis` marks them; their counts and positions are kept. `DimPlot()` drops `NA` rows with a ggplot2 warning.
+
+## New features
+
+- `Misc(srt, "cloupe_provenance")`: sample name, description, pipeline name, library types and source image file, as recorded in the `.cloupe` file. The Space Ranger version is not recorded in `.cloupe` files.
+
 # Loupe2R 0.7.0
 
 ## New features
