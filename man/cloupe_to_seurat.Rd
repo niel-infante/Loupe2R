@@ -14,7 +14,8 @@ cloupe_to_seurat(
   keep_files = FALSE,
   condaenv = NULL,
   version_check = TRUE,
-  px_per_bin = 4
+  px_per_bin = 4,
+  include_segmentation = TRUE
 )
 }
 \arguments{
@@ -66,6 +67,19 @@ billion pixels for a large capture area and is a real
 crash risk on both sides. Pass NULL for the old,
 only-ever behavior: full native resolution, no
 resize. Ignored when \code{include_image = FALSE}.}
+
+\item{include_segmentation}{For cell-segmentation \code{.cloupe} files:
+also import the exact cell outlines -- coordinate-for-
+coordinate Space Ranger's own cell_segmentations.geojson
+-- stored the way Seurat's own Visium HD loader
+(\code{Load10X_Spatial(bin.size = "polygons")}) stores
+them: as boundary \code{"segmentations"} of the image,
+for \code{SpatialDimPlot(srt, plot_segmentations =
+TRUE)}. With \code{include_image = FALSE} they go into an
+FOV of the same name instead, for \code{ImageDimPlot()}.
+Needs the \pkg{sf} package (as Seurat's loader does);
+about 10 s and 90 MB per 150,000 cells. Ignored for
+binned files. Default TRUE.}
 }
 \value{
 A Seurat object with metadata columns \code{orig.ident},

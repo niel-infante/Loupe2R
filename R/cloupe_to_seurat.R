@@ -46,6 +46,19 @@
 #'                      only-ever behavior: full native resolution, no
 #'                      resize. Ignored when \code{include_image = FALSE}.
 #'
+#' @param include_segmentation For cell-segmentation \code{.cloupe} files:
+#'                      also import the exact cell outlines -- coordinate-for-
+#'                      coordinate Space Ranger's own cell_segmentations.geojson
+#'                      -- stored the way Seurat's own Visium HD loader
+#'                      (\code{Load10X_Spatial(bin.size = "polygons")}) stores
+#'                      them: as boundary \code{"segmentations"} of the image,
+#'                      for \code{SpatialDimPlot(srt, plot_segmentations =
+#'                      TRUE)}. With \code{include_image = FALSE} they go into an
+#'                      FOV of the same name instead, for \code{ImageDimPlot()}.
+#'                      Needs the \pkg{sf} package (as Seurat's loader does);
+#'                      about 10 s and 90 MB per 150,000 cells. Ignored for
+#'                      binned files. Default TRUE.
+#'
 #' @return A Seurat object with metadata columns \code{orig.ident},
 #'   \code{percent.mt}, \code{in_tissue}, \code{array_row},
 #'   \code{array_col}, \code{pxl_row_in_fullres}, \code{pxl_col_in_fullres}
@@ -89,7 +102,8 @@ cloupe_to_seurat <- function(
   keep_files    = FALSE,
   condaenv      = NULL,
   version_check = TRUE,
-  px_per_bin    = 4
+  px_per_bin    = 4,
+  include_segmentation = TRUE
 ) {
   if (!is.null(condaenv))
     reticulate::use_condaenv(condaenv, required = TRUE)
@@ -104,7 +118,7 @@ cloupe_to_seurat <- function(
   # validated set. px_per_bin = NULL becomes Python None: native resolution.
   d <- cloupe_extract$read_cloupe(
     cloupe_path, include_image = include_image, version_check = version_check,
-    px_per_bin = px_per_bin
+    px_per_bin = px_per_bin, include_boundaries = include_segmentation
   )
 
   if (is.null(outdir) && keep_files) outdir <- tempfile(pattern = "cloupe_")

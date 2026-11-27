@@ -2,6 +2,10 @@
 
 Work for the JBT manuscript revision; see Loupe2Py's `improvements/paper-revision-roadmap.md`. The release number is decided at release time.
 
+## New: cell-segmentation polygons
+
+- **`cloupe_to_seurat()` imports the exact cell outlines of cell-segmentation files** (`include_segmentation = TRUE`, the default; JBT reviewer 2, comment 7). They are stored the way Seurat's own Visium HD loader (`Load10X_Spatial(bin.size = "polygons")`) stores them: boundary `"segmentations"` of the image, next to `"centroids"`, for `SpatialDimPlot(srt, plot_segmentations = TRUE)`. Without an image they go into an FOV, for `ImageDimPlot()`. On the public Kidney sample, a random 2,000 of the 148,056 polygons checked are vertex-identical to Space Ranger's `cell_segmentations.geojson`. The import takes 28.6 s / 4.1 GB in total, of which the polygons are 7 s. Needs `sf` (Suggests), as Seurat's loader does; without it, a warning and centroids only.
+
 ## Major change: no more intermediate files
 
 - **`cloupe_to_seurat()` builds the object in memory from `cloupe_extract`'s `read_cloupe()`.** It no longer writes and re-reads MTX/CSV text (`Seurat::ReadMtx()`, `read.csv()`, `png::readPNG()`). On the public CRC sample (217 M nonzero counts, 516,880 bins), without the image, on an M1 Pro: **664 s / 10.4 GB max RSS (24.3 GB peak footprint) before; 33 s / 7.2 GB (10.7 GB) now**. With the image: 45 s / 7.5 GB. The Kidney sample takes 16 s. Checked against the official `filtered_feature_bc_matrix` in R: 0 differing entries on both samples, and identical nnz and total UMI.

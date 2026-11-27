@@ -35,6 +35,13 @@ srt <- cloupe_to_seurat("path/to/sample.cloupe")
 Seurat::SpatialFeaturePlot(srt, features = "nCount_Spatial")
 ```
 
+For cell-segmentation `.cloupe` files, the exact cell outlines are imported too. They are coordinate-for-coordinate Space Ranger's own `cell_segmentations.geojson`, stored the way Seurat's own Visium HD loader (`Load10X_Spatial(bin.size = "polygons")`) stores them. This needs the `sf` package, as Seurat's loader does.
+
+```r
+srt <- cloupe_to_seurat("path/to/sample_cell.cloupe")
+Seurat::SpatialDimPlot(srt, group.by = "sr_Graph.based", plot_segmentations = TRUE)
+```
+
 ### Combining multiple Visium HD bin resolutions
 
 A single `.cloupe` file only ever captures the one bin resolution that was open in Loupe Browser when it was saved. If you have separate `.cloupe` files for the same capture area at different resolutions, import each one and combine them:
@@ -50,7 +57,8 @@ See `?combine_cloupe_bins` for the caveats this carries over from Seurat's own m
 
 ## What this does and does not do
 
-- Extracts counts, spatial coordinates, the tissue image, UMAP/other embeddings, Space Ranger clusterings (prefixed `sr_`), and any user-created Loupe Browser cell tracks.
+- Extracts counts, spatial coordinates, the tissue image, UMAP/other embeddings, Space Ranger clusterings (prefixed `sr_`), and any user-created Loupe Browser cell tracks. Labels come through exactly as stored, commas and leading zeros included.
+- For cell-segmentation files, also the exact cell polygons (`include_segmentation = TRUE`, the default; needs `sf`).
 - Captures **one** bin resolution per `.cloupe` file — use `combine_cloupe_bins()` if you need more than one.
 - Reflects whatever default, unfiltered pipeline output Loupe Browser was showing — not your own QC, filtering, or normalization choices.
 

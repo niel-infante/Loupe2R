@@ -98,12 +98,48 @@
   structure(idx, levels = cats, class = "factor")
 }
 
+#' Cell-segmentation polygons (CloupeData$cell_boundaries) -> Segmentation
+#'
+#' Built the way Seurat's own Visium HD loader builds it
+#' (Load10X_Spatial(bin.size = "polygons") -> Read10X_Segmentations()): sf
+#' polygons -> CreateSegmentation(compact = TRUE). Coordinates are native
+#' full-resolution image pixels (x = column, y = row), the frame of
+#' Space Ranger's cell_segmentations.geojson and of
+#' pxl_col_in_fullres/pxl_row_in_fullres. ~10 s and ~90 MB for ~150k cells.
+#'
+#' The sf route matters: CreateSegmentation(<data.frame>, compact = TRUE)
+#' is as cheap but cannot be plotted -- both SpatialDimPlot() and
+#' ImageDimPlot() fail on it ("non-numeric argument to binary operator",
+#' "replacement has 1 row, data has 0"; SeuratObject 5.4.0, Seurat 5.6.0) --
+#' and compact = FALSE took ~20 s and ~0.8 GB.
+#' @noRd
+.segmentation_from_py <- function(d, barcodes) {
+  b <- d$cell_boundaries
+  bidx <- .py(b$barcode_index); dim(bidx) <- NULL
+  offs <- .py(b$offsets); dim(offs) <- NULL
+  x <- .py(b$x); dim(x) <- NULL
+  y <- .py(b$y); dim(y) <- NULL
+  xy <- cbind(x, y)
+  rm(x, y)
+  starts <- offs[-length(offs)] + 1
+  ends <- offs[-1]
+  geoms <- sf::st_sfc(
+    lapply(seq_along(starts), function(k) sf::st_polygon(list(xy[starts[k]:ends[k], , drop = FALSE]))),
+    crs = sf::st_crs(NA)
+  )
+  SeuratObject::CreateSegmentation(
+    sf::st_sf(barcodes = barcodes[bidx + 1L], geometry = geoms), compact = TRUE
+  )
+}
+
 #' Build the Seurat object from a (Python) CloupeData
 #'
 #' @param d             A cloupe_extract CloupeData Python object.
 #' @param sample_name   Value for orig.ident.
 #' @param assay_name    Assay name.
-#' @param slice_name    Image slot name.
+#' @param slice_name    Image slot name. Cell-segmentation polygons, if any,
+#'                      go into this image (boundary "segmentations"), or,
+#'                      without an image, into an FOV of this name.
 #' @noRd
 .seurat_from_cloupe_data <- function(d, sample_name, assay_name = "Spatial",
                                      slice_name = "slice1") {
@@ -166,6 +202,30 @@
   }
 
   # ------------------------------------------------------------------
+  # Cell-segmentation polygons (cell-segmentation files read with
+  # include_boundaries). Stored the way Seurat's own Visium HD loader
+  # stores them: as boundary "segmentations" of the image, next to
+  # "centroids", for SpatialDimPlot(plot_segmentations = TRUE).
+  # ------------------------------------------------------------------
+  seg <- NULL
+  if (.py(d$has_cell_boundaries)) {
+    if (requireNamespace("sf", quietly = TRUE)) {
+      t0 <- Sys.time()
+      seg <- .segmentation_from_py(d, barcodes)
+      reticulate::py_set_attr(d, "cell_boundaries", NULL)
+      seg_secs <- as.numeric(difftime(Sys.time(), t0, units = "secs"))
+    } else {
+      warning("Package 'sf' is needed to import cell-segmentation polygons ",
+              "(as for Seurat's own Load10X_Spatial()); install.packages(\"sf\"). ",
+              "Continuing with cell centroids only.", call. = FALSE)
+    }
+  }
+  has_pos <- is.finite(pxl_row) & is.finite(pxl_col)
+  centroids_from_positions <- function() SeuratObject::CreateCentroids(
+    data.frame(x = pxl_col[has_pos], y = pxl_row[has_pos], cell = barcodes[has_pos])
+  )
+
+  # ------------------------------------------------------------------
   # Tissue image
   # ------------------------------------------------------------------
   if (.py(d$has_spatial) && .py(d$has_image)) {
@@ -193,7 +253,13 @@
       hires    = hires_sf,
       lowres   = sf[["tissue_lowres_scalef"]]
     )
-    image_obj <- tryCatch(
+    image_obj <- if (!is.null(seg)) {
+      # As Read10X_Segmentations() builds it
+      methods::new("VisiumV2",
+                   boundaries = list(segmentations = seg, centroids = centroids_from_positions()),
+                   image = img_arr, scale.factors = scale_facs, assay = assay_name,
+                   key = paste0(slice_name, "_"), coords_x_orientation = "horizontal")
+    } else tryCatch(
       methods::new("VisiumV2", image = img_arr, scale.factors = scale_facs,
                    coordinates = coords_df, assay = assay_name,
                    key = paste0(slice_name, "_")),
@@ -206,6 +272,21 @@
     # per-assay automatically; no "default image" to set.
     srt[[slice_name]] <- image_obj
     rm(img_arr)
+    if (!is.null(seg))
+      message(sprintf(paste0(
+        "Added %d cell-segmentation polygons to image '%s' (%.0f s): ",
+        "SpatialDimPlot(srt, plot_segmentations = TRUE)"),
+        length(SeuratObject::Cells(seg)), slice_name, seg_secs))
+  } else if (!is.null(seg)) {
+    # No image: keep the polygons in an FOV of the same name instead.
+    srt[[slice_name]] <- SeuratObject::CreateFOV(
+      list(centroids = centroids_from_positions(), segmentations = seg),
+      assay = assay_name, key = paste0(gsub("[^A-Za-z0-9]", "", slice_name), "_")
+    )
+    message(sprintf(paste0(
+      "Added %d cell-segmentation polygons as FOV '%s' (no image; %.0f s): ",
+      "ImageDimPlot(srt, fov = \"%s\", boundaries = \"segmentations\")"),
+      length(SeuratObject::Cells(seg)), slice_name, seg_secs, slice_name))
   }
 
   # ------------------------------------------------------------------

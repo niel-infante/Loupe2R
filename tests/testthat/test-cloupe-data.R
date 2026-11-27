@@ -117,3 +117,56 @@ test_that(".factor_from_labels falls back to character for duplicate categories"
   lab <- model$Labels(np$array(c(0L, 1L, -1L), dtype = "int32"), list("a", "a"))
   expect_identical(.factor_from_labels(lab), c("a", "a", NA))
 })
+
+add_synthetic_boundaries <- function() {
+  reticulate::py_run_string('
+import numpy as np
+from cloupe_extract.model import CellBoundaries
+_cloupe_test_data.cell_boundaries = CellBoundaries(
+    barcode_index=np.array([0, 1], dtype=np.int32),        # bc1, bc2 (bc3 has none)
+    offsets=np.array([0, 4, 9], dtype=np.int64),
+    x=np.array([8, 12, 10, 8, 18, 22, 22, 18, 18], dtype=float),
+    y=np.array([98, 98, 102, 98, 198, 198, 202, 202, 198], dtype=float))
+', convert = FALSE)
+}
+
+check_polygons <- function(seg) {
+  seg <- as.data.frame(seg)
+  expect_setequal(unique(seg$cell), c("bc1", "bc2"))
+  # Same polygon; SeuratObject/sp may reverse the ring's winding direction
+  # (its own orientation convention), so compare vertex sets, not order.
+  bc2 <- seg[seg$cell == "bc2", ]
+  expect_setequal(paste(bc2$x, bc2$y), c("18 198", "22 198", "22 202", "18 202"))
+}
+
+test_that("cell-segmentation polygons go into the image, as Seurat's own loader does", {
+  skip_if_no_cloupe_extract()
+  skip_if_not_installed("sf")
+  d <- make_synthetic_cloupe_data()
+  add_synthetic_boundaries()
+  srt <- .seurat_from_cloupe_data(d, "S1")
+  expect_identical(Seurat::Images(srt), "slice1")
+  img <- srt[["slice1"]]
+  expect_s4_class(img, "VisiumV2")
+  expect_setequal(SeuratObject::Boundaries(img), c("segmentations", "centroids"))
+  check_polygons(SeuratObject::GetTissueCoordinates(img, which = "segmentations"))
+  cen <- SeuratObject::GetTissueCoordinates(img, which = "centroids")
+  expect_equal(nrow(cen), 3)                                  # every cell with a position
+  p <- Seurat::SpatialDimPlot(srt, group.by = "sr_Graph.based", plot_segmentations = TRUE)
+  expect_no_error(ggplot2::ggplot_build(p))
+  expect_false(reticulate::py_to_r(d$has_cell_boundaries))  # Python copy released
+})
+
+test_that("without an image, cell-segmentation polygons go into an FOV", {
+  skip_if_no_cloupe_extract()
+  skip_if_not_installed("sf")
+  d <- make_synthetic_cloupe_data()
+  add_synthetic_boundaries()
+  reticulate::py_set_attr(d, "image", NULL)
+  srt <- .seurat_from_cloupe_data(d, "S1")
+  fov <- srt[["slice1"]]
+  expect_s4_class(fov, "FOV")
+  check_polygons(SeuratObject::GetTissueCoordinates(fov, which = "segmentations"))
+  p <- Seurat::ImageDimPlot(srt, fov = "slice1", boundaries = "segmentations")
+  expect_no_error(ggplot2::ggplot_build(p))
+})
