@@ -62,6 +62,39 @@
                Dimnames = list(rownames, colnames))
 }
 
+#' CreateSeuratObject(counts = mat, meta.data = meta), without copying mat
+#'
+#' CreateSeuratObject() copies the whole count matrix: SeuratObject's
+#' LayerData<- always subsets a new layer (value[fmatch, cmatch]), even by
+#' identity indices, so the input and its copy coexist -- 18.6 GB on the
+#' 773M-nonzero 11 mm Visium HD file (SeuratObject 5.4.0). Instead the object
+#' is created around an empty matrix with the same dimensions and names
+#' (cheap to subset), and the counts go into the layer directly, without
+#' dimnames, which is exactly how LayerData<- stores them. The result is
+#' identical() to the plain call (tested in test-cloupe-data.R), and
+#' CreateSeuratObject()'s own nCount/nFeature step is skipped as in the
+#' plain path (`meta` carries them). Falls back to the plain call if this
+#' SeuratObject builds something other than an Assay5 with a single
+#' "counts" layer.
+#' @noRd
+.create_seurat_no_copy <- function(mat, assay, meta) {
+  op <- options(Seurat.object.assay.calcn = FALSE)
+  on.exit(options(op))
+  empty <- methods::new("dgCMatrix", i = integer(0), p = integer(ncol(mat) + 1L),
+                        x = numeric(0), Dim = dim(mat), Dimnames = dimnames(mat))
+  srt <- Seurat::CreateSeuratObject(counts = empty, assay = assay, meta.data = meta)
+  a <- srt@assays[[assay]]
+  if (!methods::is(a, "Assay5") || !identical(names(a@layers), "counts") ||
+      !identical(dim(a@layers$counts), dim(mat))) {
+    return(Seurat::CreateSeuratObject(counts = mat, assay = assay, meta.data = meta))
+  }
+  stored <- mat
+  stored@Dimnames <- list(NULL, NULL)
+  srt@assays[[assay]]@layers$counts <- stored
+  methods::validObject(srt@assays[[assay]])
+  srt
+}
+
 #' Python uint8 image (height, width, 3) -> R double array in [0, 1]
 #'
 #' Converted in blocks of rows, so R's peak is the final double array plus
@@ -153,7 +186,16 @@
 
   pxl_row <- as.numeric(.py(d$pxl_row))
   pxl_col <- as.numeric(.py(d$pxl_col))
+  # nCount/nFeature computed here, not by CreateSeuratObject(): its CalcN()
+  # builds `counts > 0`, a logical copy of the whole matrix (8 bytes per
+  # nonzero), just to count features -- on the 773M-nonzero 11 mm Visium HD
+  # file that was the step that failed. The values, types and
+  # column order are identical to Seurat's own; diff(p) counts nonzeros per
+  # cell, which equals features detected because cloupe_extract stores no
+  # explicit zeros.
   meta <- data.frame(
+    nCount   = Matrix::colSums(mat),
+    nFeature = diff(mat@p),
     in_tissue          = rep(1L, length(barcodes)),
     array_row          = as.integer(.py(d$array_row)),
     array_col          = as.integer(.py(d$array_col)),
@@ -161,14 +203,19 @@
     pxl_col_in_fullres = pxl_col,
     row.names          = barcodes
   )
-  srt <- Seurat::CreateSeuratObject(counts = mat, assay = assay_name, meta.data = meta)
+  names(meta)[1:2] <- paste0(c("nCount_", "nFeature_"), assay_name)
+  # percent.mt exactly as Seurat::PercentageFeatureSet() computes it
+  # (colSums of the matching features / nCount * 100), but on `mat` itself:
+  # PercentageFeatureSet() reads the counts through LayerData(), which
+  # copies the whole matrix (a 9.3 GB transient on the 11 mm file).
+  mt_features <- grep(pattern = .detect_mt_pattern(rownames(mat)), x = rownames(mat), value = TRUE)
+  percent_mt <- Matrix::colSums(mat[mt_features, , drop = FALSE]) / meta[[1]] * 100
+  srt <- .create_seurat_no_copy(mat, assay_name, meta)
   rm(mat)
 
   srt$orig.ident <- sample_name
   Seurat::Idents(srt) <- "orig.ident"
-  mt_pat <- .detect_mt_pattern(rownames(srt))
-  srt[["percent.mt"]] <- Seurat::PercentageFeatureSet(srt, pattern = mt_pat,
-                                                       assay = assay_name)
+  srt[["percent.mt"]] <- percent_mt
   srt$percent.mt[is.na(srt$percent.mt)] <- 0
 
   # ------------------------------------------------------------------
@@ -196,6 +243,10 @@
   if (!is.null(fmt_info$provenance)) {
     Seurat::Misc(srt, "cloupe_provenance") <- Filter(Negate(is.null), fmt_info$provenance)
   }
+  # Multichannel fluorescence: the image is the colour composite; record
+  # which channel got which colour.
+  if (length(fmt_info$image_channels) > 1)
+    Seurat::Misc(srt, "image_channels") <- fmt_info$image_channels
   sf <- .py(d$scalefactors)
   if (!is.null(sf[["bin_size_um"]])) {
     Seurat::Misc(srt, "bin_size_um") <- sf[["bin_size_um"]]

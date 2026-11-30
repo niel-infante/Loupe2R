@@ -59,6 +59,14 @@
 #'                      about 10 s and 90 MB per 150,000 cells. Ignored for
 #'                      binned files. Default TRUE.
 #'
+#' @param layout_check  If TRUE (default), abort for data layouts not handled
+#'                      correctly yet: several libraries in one file
+#'                      (\code{spaceranger aggr}) and standard 55 um Visium
+#'                      spots (whose grid indices \code{array_row}/
+#'                      \code{array_col} can't be recovered; everything else
+#'                      is exact). FALSE reads them anyway, at your own risk;
+#'                      the error message says what is wrong.
+#'
 #' @return A Seurat object with metadata columns \code{orig.ident},
 #'   \code{percent.mt}, \code{in_tissue}, \code{array_row},
 #'   \code{array_col}, \code{pxl_row_in_fullres}, \code{pxl_col_in_fullres}
@@ -103,7 +111,8 @@ cloupe_to_seurat <- function(
   condaenv      = NULL,
   version_check = TRUE,
   px_per_bin    = 4,
-  include_segmentation = TRUE
+  include_segmentation = TRUE,
+  layout_check  = TRUE
 ) {
   if (!is.null(condaenv))
     reticulate::use_condaenv(condaenv, required = TRUE)
@@ -112,13 +121,19 @@ cloupe_to_seurat <- function(
   cloupe_extract <- .import_cloupe_extract()
 
   # Read the whole file in memory (cloupe_extract prints an up-front time
-  # estimate and per-step progress). version_check = TRUE (default) raises
+  # and memory estimate, and per-step progress; extra_bytes_per_nonzero = 8
+  # makes the memory estimate include R's own copy of the counts, whose
+  # values are double, and extra_bytes_per_cell what Seurat's segmentation
+  # objects and their validation cost: ~8 GB transient for the 1.3M cells of
+  # the 11 mm Visium HD file). version_check = TRUE (default) raises
   # a Python UnvalidatedFormatVersionError -- propagated by reticulate as an
   # R error -- if the file reports a .cloupe format version outside the
   # validated set. px_per_bin = NULL becomes Python None: native resolution.
   d <- cloupe_extract$read_cloupe(
     cloupe_path, include_image = include_image, version_check = version_check,
-    px_per_bin = px_per_bin, include_boundaries = include_segmentation
+    px_per_bin = px_per_bin, include_boundaries = include_segmentation,
+    layout_check = layout_check, extra_bytes_per_nonzero = 8L,
+    extra_bytes_per_cell = if (include_segmentation) 6000L else 0L
   )
 
   if (is.null(outdir) && keep_files) outdir <- tempfile(pattern = "cloupe_")

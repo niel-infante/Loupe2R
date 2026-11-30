@@ -9,9 +9,10 @@ Loupe2R imports 10x Genomics `.cloupe` files (Visium HD, binned and cell-segment
 | File | Purpose |
 |---|---|
 | `R/cloupe_to_seurat.R` | Main entry point — calls `cloupe_extract` via reticulate, assembles the `Seurat` object |
+| `R/cloupe_data.R` | Converts `cloupe_extract`'s in-memory `CloupeData` (reticulate, `convert = FALSE`) into the `Seurat` object. **Memory rules, measured on the 773M-nonzero 11 mm file:** the matrix comes across one array at a time and Python's copy is dropped as it goes (`.dgc_from_py_csc()`); never let Seurat copy the count matrix. `CreateSeuratObject()` copies it twice, once in `CalcN()` (`counts > 0`) and once in `LayerData<-` (identity subset), and `PercentageFeatureSet()` once more (through `LayerData()`). So nCount/nFeature/percent.mt are computed on the matrix itself, and `.create_seurat_no_copy()` builds the object around an empty matrix and puts the counts in the layer directly. Both are tested `identical()` to Seurat's own results; keep those tests when touching this. |
 | `R/combine_cloupe_bins.R` | Merges multiple single-resolution `cloupe_to_seurat()` outputs into one multi-assay object |
 | `R/estimate_image_memory.R` | Calls `cloupe_extract`'s `estimate_image_memory()` via reticulate — scopes tissue-image memory cost across `px_per_bin` choices before committing to a real `cloupe_to_seurat()` call; see that package's own `CLAUDE.md` for the cheap-read mechanism |
-| `R/utils.R` | `.detect_mt_pattern()`, `.derive_sample_name()`, `.align_positions()`, `.image_memory_table()` (reshapes `estimate_image_memory()`'s raw Python result into a data.frame) |
+| `R/utils.R` | `.detect_mt_pattern()`, `.derive_sample_name()`, `.image_memory_table()` (reshapes `estimate_image_memory()`'s raw Python result into a data.frame) |
 | `tests/testthat/test-integration-visium-hd.R` | Opt-in regression test against real paired `.cloupe`/SpaceRanger `outs/` data (binned mode), gated by `LOUPE2R_TEST_DIR` |
 | `tests/testthat/test-integration-cellseg.R` | Opt-in regression test against real paired `.cloupe`/SpaceRanger cell-segmentation output, gated by `LOUPE2R_CELLSEG_TEST_DIR`. Uses `sf` for official polygon centroids (planar/GEOS, not spherical -- see the comment above `sf_use_s2(FALSE)` in the file). |
 

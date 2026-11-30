@@ -19,7 +19,9 @@ cloupe_to_seurat(
   keep_files    = FALSE,
   condaenv      = NULL,
   version_check = TRUE,
-  px_per_bin    = 4
+  px_per_bin    = 4,
+  include_segmentation = TRUE,
+  layout_check  = TRUE
 )
 ```
 
@@ -31,7 +33,7 @@ Imports one `.cloupe` file — Visium HD, in either binned or cell-segmentation 
 - `sr_in_secondary_analysis`;
 - any user-created Loupe Browser cell tracks, as factors with labels exactly as stored.
 
-It also computes `percent.mt` and stashes `bin_size_um`, `cloupe_format_info`, `cloupe_provenance` and `cloupe_column_names` via `Seurat::Misc()` for provenance. Barcodes Space Ranger excluded from secondary analysis have `NA` embeddings and cluster labels.
+It also computes `nCount_<assay>`, `nFeature_<assay>` and `percent.mt`, identical to what `CreateSeuratObject()` and `PercentageFeatureSet()` give but computed without their copies of the whole matrix, and stashes `bin_size_um`, `cloupe_format_info`, `cloupe_provenance` and `cloupe_column_names` via `Seurat::Misc()` for provenance. Barcodes Space Ranger excluded from secondary analysis have `NA` embeddings and cluster labels.
 
 - `cloupe_path` — path to the `.cloupe` file.
 - `sample_name` — stored in `orig.ident`; defaults to the `.cloupe` filename with its extension stripped.
@@ -39,9 +41,12 @@ It also computes `percent.mt` and stashes `bin_size_um`, `cloupe_format_info`, `
 - `include_image` — whether to reconstruct and embed the tissue image.
 - `outdir`, `keep_files` — optionally also write the extracted data as Space Ranger-convention files. `outdir` writes them there. `keep_files = TRUE` with no `outdir` writes them to a new temporary directory and keeps it. Neither is needed to build the object.
 - `condaenv` — reticulate conda environment to activate first, if not already configured.
+- `layout_check` — if `TRUE` (default), abort for layouts not handled correctly yet: spaceranger aggr (several libraries in one file) and standard 55 µm Visium spots, whose grid indices can't be recovered although everything else is exact. `FALSE` reads them anyway.
 - `include_segmentation` — for cell-segmentation files, also import the exact cell polygons. They are stored as Seurat's own `Load10X_Spatial(bin.size = "polygons")` stores them: boundary `"segmentations"` of the image, for `SpatialDimPlot(plot_segmentations = TRUE)`; without an image, in an FOV of the same name. Needs `sf`. Default `TRUE`.
 - `version_check` — if `TRUE` (default), abort with an error when the file reports a `.cloupe` internal format version outside the validated set, before extracting anything. `FALSE` proceeds anyway (an R `warning()` is raised instead); you're then responsible for independently verifying the result.
 - `px_per_bin` — target tissue-image resolution, as output pixels per finest-grid bin (or per nominal 10µm cell for cell-segmentation-mode files). Default `4` keeps the reconstructed image well clear of both a Python-side crash (Pillow's decompression-bomb guard) and an R-side one (the image is held as a double-precision R array, and a very large one hits R's vector memory limit) on large capture areas. Pass `NULL` for the old, only-ever behavior: full native resolution, no resize. Ignored when `include_image = FALSE`.
+
+Before reading, it prints an estimate of the time and memory the whole import needs. It counts R's own copy of the counts (double values; while converting, about 16 bytes per nonzero count, half of it Python's) and, with `include_segmentation`, what Seurat's polygon objects cost (~6 KB per cell at the peak). A warning is printed when the estimate exceeds 75% of the machine's RAM. Per-step timings follow.
 
 Returns a `Seurat` object.
 

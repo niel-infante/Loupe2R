@@ -15,7 +15,8 @@ cloupe_to_seurat(
   condaenv = NULL,
   version_check = TRUE,
   px_per_bin = 4,
-  include_segmentation = TRUE
+  include_segmentation = TRUE,
+  layout_check = TRUE
 )
 }
 \arguments{
@@ -80,6 +81,14 @@ FOV of the same name instead, for \code{ImageDimPlot()}.
 Needs the \pkg{sf} package (as Seurat's loader does);
 about 10 s and 90 MB per 150,000 cells. Ignored for
 binned files. Default TRUE.}
+
+\item{layout_check}{If TRUE (default), abort for data layouts not handled
+correctly yet: several libraries in one file
+(\code{spaceranger aggr}) and standard 55 um Visium
+spots (whose grid indices \code{array_row}/
+\code{array_col} can't be recovered; everything else
+is exact). FALSE reads them anyway, at your own risk;
+the error message says what is wrong.}
 }
 \value{
 A Seurat object with metadata columns \code{orig.ident},

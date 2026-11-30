@@ -63,6 +63,42 @@ test_that("count matrix arrives exactly as a dgCMatrix", {
   expect_equal(unname(srt$percent.mt), c(80, 0, 500 / 7))
 })
 
+test_that("nCount/nFeature are exactly what Seurat's own CalcN() gives, without its copy", {
+  skip_if_no_cloupe_extract()
+  srt <- .seurat_from_cloupe_data(make_synthetic_cloupe_data(), "S1")
+  m <- SeuratObject::LayerData(srt, assay = "Spatial", layer = "counts")
+  ref <- SeuratObject::CreateSeuratObject(m, assay = "Spatial")[[]]
+  expect_identical(srt[[]][, c("orig.ident", "nCount_Spatial", "nFeature_Spatial")][, -1],
+                   ref[, c("nCount_Spatial", "nFeature_Spatial")])
+  expect_identical(colnames(srt[[]])[1:3], c("orig.ident", "nCount_Spatial", "nFeature_Spatial"))
+  # the option is restored afterwards
+  expect_null(getOption("Seurat.object.assay.calcn"))
+})
+
+test_that(".create_seurat_no_copy is identical to CreateSeuratObject, and shares the matrix", {
+  set.seed(1)
+  m <- Matrix::rsparsematrix(50, 40, 0.2, rand.x = function(n) as.double(sample(1:5, n, TRUE)))
+  dimnames(m) <- list(paste0("g", 1:50), paste0("c", 1:40))
+  meta <- data.frame(nCount_Spatial = Matrix::colSums(m), nFeature_Spatial = diff(m@p),
+                     x = 1:40, row.names = colnames(m))
+  op <- options(Seurat.object.assay.calcn = FALSE)
+  ref <- Seurat::CreateSeuratObject(counts = m, assay = "Spatial", meta.data = meta)
+  options(op)
+  got <- .create_seurat_no_copy(m, "Spatial", meta)
+  expect_identical(got, ref)
+  expect_identical(.Internal(address(got@assays$Spatial@layers$counts@x)),
+                   .Internal(address(m@x)))  # no copy
+  expect_null(getOption("Seurat.object.assay.calcn"))
+})
+
+test_that("percent.mt is exactly Seurat's PercentageFeatureSet()", {
+  skip_if_no_cloupe_extract()
+  srt <- .seurat_from_cloupe_data(make_synthetic_cloupe_data(), "S1")
+  ref <- Seurat::PercentageFeatureSet(srt, pattern = "^MT-", assay = "Spatial")
+  ref[is.na(ref)] <- 0
+  expect_identical(srt$percent.mt, ref)
+})
+
 test_that("positions are exact (no 4-decimal rounding)", {
   skip_if_no_cloupe_extract()
   srt <- .seurat_from_cloupe_data(make_synthetic_cloupe_data(), "S1")

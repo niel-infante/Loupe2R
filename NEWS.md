@@ -2,6 +2,22 @@
 
 Work for the JBT manuscript revision; see Loupe2Py's `improvements/paper-revision-roadmap.md`. The release number is decided at release time.
 
+## Large files (Loupe2Py roadmap Phase 4 stress test)
+
+- **Reviewer 1's 11 mm Visium HD file now imports.** It failed after 96 min.
+  - **`cloupe_extract`'s matrix read swapped.** It peaked at ~3× the matrix's own size; the matrix is now streamed straight into its final form, at about its own size (see `cloupe_extract`'s NEWS).
+  - **`CreateSeuratObject()` made a second copy.** Its `CalcN()` builds `counts > 0`, a logical copy of the whole matrix, just to count features, and that is where the import failed. `nCount_<assay>` and `nFeature_<assay>` are now computed directly. Values, types and column order are identical to Seurat's own.
+  - **`CreateSeuratObject()` also copied the whole matrix.** SeuratObject's `LayerData<-` always subsets a new layer, even by identity indices, so the input and its copy briefly coexist: 18.6 GB on this file (SeuratObject 5.4.0). The object is now created around an empty matrix of the same shape and names, and the counts go into the layer directly, without dimnames, exactly as `LayerData<-` stores them. The result is `identical()` to `CreateSeuratObject()`'s (tested). If SeuratObject ever builds something other than an Assay5 with a single "counts" layer, the code falls back to the plain call.
+  - **`PercentageFeatureSet()` copied it again**, because it reads the counts through `LayerData()`, which copies the whole matrix. `percent.mt` is now computed on the matrix before it goes into the object, with Seurat's exact arithmetic (`colSums` of the matching features / nCount × 100). The result is `identical()` to `PercentageFeatureSet()`'s; checked on Kidney.
+  - Result: `cloupe_to_seurat()` now imports the file, all 1.3 M cell polygons included, in 4–5 min with a 21 GB peak memory footprint (estimate: ~25 GB). The polygons take ~75 s, and most of the remaining peak is Seurat's own validation of them.
+- **The up-front estimate now includes memory**, counting R's own copy of the counts (double values), and warns when it exceeds 75% of RAM.
+
+## Fixes and checks from testing more data types (Loupe2Py roadmap Phase 4)
+
+- **Fluorescence images:** multichannel IF images were cut to their first channel, and 16-bit channels clipped at 255. Fixed in `cloupe_extract`. The embedded image is now the colour composite that Space Ranger's own hires image shows (r ≥ 0.998 on a 16-bit HD sample), and `Misc(srt, "image_channels")` records the channel names and colours.
+- **Feature types** now come from the file. A third kind of synthetic total row (`normalized_sum_*`, Space Ranger 2.1.0 antibody files) is no longer kept as fake features.
+- **New `layout_check` argument** (default `TRUE`): refuses spaceranger-aggr (multi-library) and standard 55 µm Visium files, which are not handled correctly yet; `FALSE` overrides. Space Ranger 3.1.2 and Visium HD 3′ files are validated exact.
+
 ## New: cell-segmentation polygons
 
 - **`cloupe_to_seurat()` imports the exact cell outlines of cell-segmentation files** (`include_segmentation = TRUE`, the default; JBT reviewer 2, comment 7). They are stored the way Seurat's own Visium HD loader (`Load10X_Spatial(bin.size = "polygons")`) stores them: boundary `"segmentations"` of the image, next to `"centroids"`, for `SpatialDimPlot(srt, plot_segmentations = TRUE)`. Without an image they go into an FOV, for `ImageDimPlot()`. On the public Kidney sample, a random 2,000 of the 148,056 polygons checked are vertex-identical to Space Ranger's `cell_segmentations.geojson`. The import takes 28.6 s / 4.1 GB in total, of which the polygons are 7 s. Needs `sf` (Suggests), as Seurat's loader does; without it, a warning and centroids only.
