@@ -1,12 +1,17 @@
-# Opt-in: cross-validates cloupe_to_seurat() against the official SpaceRanger
-# output for the same sample. Not run by default (no real .cloupe file is
-# committed to this repo) -- set LOUPE2R_TEST_DIR to a SpaceRanger Visium HD
-# `outs/` directory containing cloupe_008um.cloupe and
-# binned_outputs/square_008um/ to run it, e.g.:
-#   LOUPE2R_TEST_DIR=/path/to/outs Rscript -e "testthat::test_local()"
+# Opt-in: cloupe_to_seurat() against the official Space Ranger output for the
+# public 10x Visium HD Human Colorectal Cancer sample (8 um bins, Space Ranger
+# 4.0.1). Not run by default (the .cloupe is 7.7 GB). Get the data with
+# Loupe2Py's paper/00_download.sh table1, then:
+#   LOUPE2R_TEST_DIR=<data>/crc_dataset Rscript -e "devtools::test()"
+# <data>/crc_dataset holds cloupe_008um.cloupe and binned_outputs/square_008um/.
+#
+# Every comparison is exact: the .cloupe holds the same counts, positions and
+# analysis Space Ranger wrote, so anything short of equality is a bug. The
+# expected values in fixtures/crc_008um_expected.json come from Space
+# Ranger's own output (Loupe2Py/tests/fixtures/make_fixtures.py).
 
 test_dir <- Sys.getenv("LOUPE2R_TEST_DIR", unset = "")
-skip_if_not(nzchar(test_dir), "Set LOUPE2R_TEST_DIR to run the local Visium HD integration test")
+skip_if_not(nzchar(test_dir), "Set LOUPE2R_TEST_DIR to run the Visium HD integration test")
 
 cloupe_file  <- file.path(test_dir, "cloupe_008um.cloupe")
 official_dir <- file.path(test_dir, "binned_outputs", "square_008um")
@@ -14,96 +19,69 @@ skip_if_not(file.exists(cloupe_file), paste("cloupe_008um.cloupe not found in", 
 skip_if_not(dir.exists(official_dir), paste("binned_outputs/square_008um not found in", test_dir))
 skip_if_not_installed("arrow")
 skip_if_not_installed("digest")
+skip_if_not_installed("hdf5r")
 
-fixture <- jsonlite::read_json(
-  test_path("fixtures", "cloupe_008um_expected.json"),
-  simplifyVector = TRUE
-)
+fx <- jsonlite::read_json(test_path("fixtures", "crc_008um_expected.json"), simplifyVector = TRUE)
+srt <- suppressMessages(cloupe_to_seurat(cloupe_file, include_image = FALSE))
+md <- srt[[]]
 
-extract_dir <- withr::local_tempdir()
-srt_cloupe <- suppressWarnings(cloupe_to_seurat(cloupe_file, outdir = extract_dir, keep_files = TRUE))
-
-test_that("extraction matches the checked-in regression fixture", {
-  # Real .cloupe files are too large to commit; these summary stats were
-  # computed once from this same reference file and cross-validated against
-  # its paired official SpaceRanger output (see the vignette). If a future
-  # SpaceRanger/Loupe Browser release changes the format in a way this
-  # parser silently misreads, this is far more likely to catch it than
-  # eyeballing a plot.
-  expect_equal(nrow(srt_cloupe), fixture$n_features)
-  expect_equal(ncol(srt_cloupe), fixture$n_barcodes)
-  expect_equal(sum(srt_cloupe$nCount_Spatial), fixture$total_umi)
-  expect_equal(Seurat::Misc(srt_cloupe, "bin_size_um"), fixture$bin_size_um)
-  expect_equal(
-    srt_cloupe[["slice1"]]@scale.factors$spot,
-    fixture$spot_diameter_fullres,
-    tolerance = 1e-5
-  )
-  expect_equal(
-    digest::digest(sort(colnames(srt_cloupe)), algo = "sha256"),
-    fixture$barcode_set_sha256
-  )
+test_that("cloupe_to_seurat matches the public fixture", {
+  counts <- SeuratObject::LayerData(srt, layer = "counts")
+  expect_equal(ncol(srt), fx$n_barcodes)
+  expect_equal(nrow(srt), fx$n_features)
+  expect_equal(length(counts@x), fx$nnz)
+  expect_equal(sum(counts@x), fx$total_counts)
+  expect_equal(sum(md$nCount_Spatial), fx$total_counts)
+  # radix = byte order, as Python's sorted(); locale collation would differ
+  digest_bc <- digest::digest(paste(sort(colnames(srt), method = "radix"), collapse = "\n"),
+                              algo = "sha256", serialize = FALSE)
+  expect_identical(digest_bc, fx$barcode_set_sha256)
+  expect_identical(Seurat::Misc(srt, "bin_size_um"), fx$bin_size_um)
+  expect_equal(sum(!md$sr_in_secondary_analysis), fx$n_excluded_from_analysis)
+  fmt <- Seurat::Misc(srt, "cloupe_format_info")
+  expect_identical(fmt$container, fx$cloupe_format_info$container)
+  expect_identical(fmt$matrix, fx$cloupe_format_info$matrix)
 })
 
-test_that("no unvalidated .cloupe format version is reported for this file", {
-  fmt <- Seurat::Misc(srt_cloupe, "cloupe_format_info")
-  expect_equal(fmt$container, fixture$cloupe_format_info$container)
-  expect_equal(fmt$matrix, fixture$cloupe_format_info$matrix)
+test_that("counts are identical to the official filtered matrix", {
+  off <- Seurat::Read10X_h5(file.path(official_dir, "filtered_feature_bc_matrix.h5"))
+  # Seurat turns "_" into "-" in feature names
+  expect_identical(rownames(srt), gsub("_", "-", rownames(off)))
+  expect_setequal(colnames(off), colnames(srt))
+  B <- off[, colnames(srt)]
+  A <- SeuratObject::LayerData(srt, layer = "counts")
+  expect_identical(A@p, B@p)
+  expect_identical(A@i, B@i)
+  expect_identical(A@x, B@x)
 })
 
-test_that("cloupe_to_seurat agrees with official SpaceRanger output", {
-  srt_official  <- Seurat::Load10X_Spatial(test_dir, bin.size = 8)
-  raw_official  <- Seurat::Read10X_h5(file.path(official_dir, "raw_feature_bc_matrix.h5"))
+test_that("positions and grid indices are identical to the official ones", {
+  pos <- as.data.frame(arrow::read_parquet(file.path(official_dir, "spatial", "tissue_positions.parquet")))
+  pos <- pos[match(rownames(md), pos$barcode), ]
+  expect_false(anyNA(pos$barcode))
+  expect_identical(md$pxl_row_in_fullres, as.numeric(pos$pxl_row_in_fullres))
+  expect_identical(md$pxl_col_in_fullres, as.numeric(pos$pxl_col_in_fullres))
+  expect_identical(md$array_row, as.integer(pos$array_row))
+  expect_identical(md$array_col, as.integer(pos$array_col))
+})
 
-  cloupe_bc   <- colnames(srt_cloupe)
-  filtered_bc <- colnames(srt_official)
-  raw_bc      <- colnames(raw_official)
-
-  overlap_filtered <- length(intersect(cloupe_bc, filtered_bc)) / length(cloupe_bc)
-  overlap_raw      <- length(intersect(cloupe_bc, raw_bc)) / length(cloupe_bc)
-  message(sprintf(
-    "Barcode overlap vs filtered official: %.4f, vs raw official: %.4f",
-    overlap_filtered, overlap_raw
-  ))
-  expect_gt(max(overlap_filtered, overlap_raw), 0.95)
-
-  shared <- intersect(cloupe_bc, filtered_bc)
-  expect_gt(length(shared), 0)
-
-  nc_cloupe   <- srt_cloupe$nCount_Spatial[shared]
-  nc_official <- srt_official[[paste0("nCount_", Seurat::DefaultAssay(srt_official))]][shared, 1]
-  expect_gt(cor(nc_cloupe, nc_official), 0.99)
-
-  pos_official <- as.data.frame(arrow::read_parquet(
-    file.path(official_dir, "spatial", "tissue_positions.parquet")
-  ))
-  rownames(pos_official) <- pos_official$barcode
-  pos_official <- pos_official[shared, ]
-
-  pos_cloupe <- read.csv(file.path(extract_dir, "tissue_positions.csv"), stringsAsFactors = FALSE)
-  rownames(pos_cloupe) <- pos_cloupe$barcode
-  pos_cloupe <- pos_cloupe[shared, ]
-
-  row_diff <- abs(pos_cloupe$array_row - pos_official$array_row)
-  col_diff <- abs(pos_cloupe$array_col - pos_official$array_col)
-  message(sprintf(
-    "array_row exact match: %.4f (max diff %d), array_col exact match: %.4f (max diff %d)",
-    mean(row_diff == 0), max(row_diff), mean(col_diff == 0), max(col_diff)
-  ))
-  # array_row/array_col are parsed directly from Visium HD barcode names
-  # (e.g. "s_008um_00269_00526-1"), which is exact, not an approximation --
-  # see the comment above parse_array_position() in cloupe_extract.py.
-  expect_gt(mean(row_diff == 0), 0.99)
-  expect_gt(mean(col_diff == 0), 0.99)
-  expect_true(all(row_diff <= 2))
-  expect_true(all(col_diff <= 2))
-
-  cor_row <- cor(pos_cloupe$pxl_row_in_fullres, pos_official$pxl_row_in_fullres)
-  cor_col <- cor(pos_cloupe$pxl_col_in_fullres, pos_official$pxl_col_in_fullres)
-  cor_row_vs_col <- cor(pos_cloupe$pxl_row_in_fullres, pos_official$pxl_col_in_fullres)
-  message(sprintf("pxl_row correlation: %.6f, pxl_col correlation: %.6f", cor_row, cor_col))
-  expect_gt(cor_row, 0.999)
-  expect_gt(cor_col, 0.999)
-  # sanity check against an axis swap: row shouldn't correlate with col
-  expect_lt(abs(cor_row_vs_col), 0.5)
+test_that("clusterings and UMAP match Space Ranger's analysis", {
+  analysis <- file.path(official_dir, "analysis")
+  colmap <- unlist(Seurat::Misc(srt, "cloupe_column_names"))
+  for (name in fx$clusterings) {
+    off <- read.csv(file.path(analysis, "clustering", name, "clusters.csv"), stringsAsFactors = FALSE)
+    want <- if (endsWith(name, "graphclust")) "Graph-based" else
+      sprintf("(K=%s)", sub("^gene_expression_kmeans_(\\d+)_clusters$", "\\1", name))
+    col <- names(colmap)[if (want == "Graph-based") colmap == want else endsWith(colmap, want)][1]
+    lab <- md[[col]]
+    names(lab) <- rownames(md)
+    expect_setequal(names(lab)[is.na(lab)], setdiff(rownames(md), off$Barcode))
+    ours <- as.integer(sub("^Cluster ", "", as.character(lab[off$Barcode])))
+    expect_identical(ours, as.integer(off$Cluster), label = name)
+  }
+  u <- read.csv(file.path(analysis, "umap", "gene_expression_2_components", "projection.csv"))
+  e <- SeuratObject::Embeddings(srt, "umap")
+  expect_equal(nrow(u), fx$n_umap_rows)
+  expect_setequal(rownames(e)[apply(is.na(e), 1, all)], setdiff(rownames(e), u$Barcode))
+  expect_lt(max(abs(e[u$Barcode, ] - as.matrix(u[, 2:3]))), 1e-12)   # CSV text round-off only
 })

@@ -95,23 +95,32 @@ srt_official <- Seurat::Load10X_Spatial("outs", bin.size = 8)
 shared <- intersect(colnames(srt_cloupe), colnames(srt_official))
 length(shared) / ncol(srt_cloupe)
 
-# count agreement on shared barcodes
-cor(
-  srt_cloupe$nCount_Spatial[shared],
-  srt_official$nCount_Spatial.008um[shared]
+# counts on shared barcodes: identical, not just correlated
+identical(
+  unname(srt_cloupe$nCount_Spatial[shared]),
+  unname(srt_official$nCount_Spatial.008um[shared])
 )
 ```
 
-This exact methodology (see `tests/testthat/test-integration-visium-hd.R` in the package source, runnable locally by setting `LOUPE2R_TEST_DIR`) was used to validate `Loupe2R` against a real 8µm Visium HD sample (19,072 features x 472,752 barcodes):
+The package's opt-in integration tests (`tests/testthat/test-integration-visium-hd.R` and
+`test-integration-cellseg.R`) run these comparisons, exactly, on two public 10x Genomics
+Visium HD samples (Space Ranger 4.0.1): Human Colorectal Cancer FFPE (8 µm bins) and
+Human Kidney FFPE (cell segmentation). Get the data with Loupe2Py's `paper/00_download.sh`,
+then set `LOUPE2R_TEST_DIR` and `LOUPE2R_CELLSEG_TEST_DIR`. Results:
 
-| Check | Result |
-|---|---|
-| Barcode overlap (cloupe vs. official filtered matrix) | 100% |
-| `nCount_Spatial` correlation on shared barcodes | 1.000000 |
-| `array_row`/`array_col` exact match vs. official `tissue_positions.parquet` | 100% (0 max difference) |
-| `pxl_row_in_fullres`/`pxl_col_in_fullres` correlation | 1.000000 |
-| `spot_diameter_fullres` vs. official `scalefactors_json.json` | exact match (1.721916) |
+| Check | Colorectal Cancer, 8 µm bins | Kidney, cell segmentation |
+|---|---|---|
+| Barcodes | identical set (516,880) | identical set (148,056) |
+| Count matrix | 0 of 9.37 billion entries differ | 0 of 2.68 billion entries differ |
+| Pixel positions | identical | cell centroids = centroids of the official polygons (≤ 1e-10 px) |
+| `array_row`/`array_col` | identical | none (cells are not on a grid) |
+| Cell polygons | — | 148,056 of 148,056 vertex-for-vertex identical |
+| Graph-based and k-means (K = 2–10) clusterings | 10 of 10 identical | 10 of 10 identical |
+| UMAP | identical to the CSV's precision | identical to the CSV's precision |
 
-The `array_row`/`array_col` result is worth explaining, because it wasn't the outcome originally expected. The first implementation computed array position as `round(pixel_coordinate / bin_size_px)` from the stitched image's own pixel coordinates -- reasonable-sounding, but it disagreed with SpaceRanger's official grid by roughly 450 bins on this sample: a large, near-constant offset, not the small boundary-rounding noise that approach was expected to produce. The cause was that the `.cloupe` file's stitched tissue image is cropped to the detected tissue region, so its pixel origin `(0, 0)` doesn't line up with SpaceRanger's own full-slide coordinate reference frame -- any fixed-origin reconstruction from pixel coordinates alone was going to inherit that offset.
-
-The fix: Visium HD barcodes already encode their exact grid position in the barcode string itself, e.g. `s_008um_00269_00526-1` is row 269, column 526 -- directly, with no reconstruction needed. `cloupe_extract`'s `parse_array_position()` parses this pattern when present, which is what produced the 100% exact match above across all 472,752 spots. Barcodes that don't follow this convention (e.g. `cellid_...`, from Visium HD's cell-segmentation-mode `.cloupe` files) fall back to the pixel-based approximation, which is worth keeping in mind for that data type specifically.
+The grid indices are exact because Visium HD barcodes state them: `s_008um_00269_00526-1`
+is row 269, column 526, and `cloupe_extract` parses that rather than rounding pixel
+coordinates. Barcodes Space Ranger excluded from its secondary analysis (517 on the
+colorectal sample) have `NA` UMAP coordinates and cluster labels, flagged in
+`sr_in_secondary_analysis`, exactly matching their absence from Space Ranger's `analysis/`
+files.

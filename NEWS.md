@@ -2,6 +2,13 @@
 
 Work for the JBT manuscript revision; see Loupe2Py's `improvements/paper-revision-roadmap.md`. The release number is decided at release time.
 
+## Validation on public data (Loupe2Py roadmap Phase 5)
+
+- **The integration tests use public data and check equality, not correlation.** The private sample's fixture is replaced by copies of Loupe2Py's `crc_008um_expected.json` and `kidney_cell_expected.json`. Their values come from Space Ranger's own output for the public 10x Visium HD CRC and Kidney samples. Both tests require exact agreement with Space Ranger:
+  - **`test-integration-visium-hd.R` (CRC):** the count matrix slot by slot, pixel positions, grid indices, all 10 clusterings, and the UMAP with its missing set.
+  - **`test-integration-cellseg.R` (Kidney):** the counts, the cell centroids against sf's centroids of the official polygons, and every polygon vertex. It accepts the paper's data layout (`official/segmented_outputs/`) and the HDF5 matrix.
+- `Misc(srt, "bin_size_um")` is now exactly 8 for 8 µm bins (was 7.999999999999999); downsampled tissue images are no longer stretched by part of a pyramid pixel. See `cloupe_extract`'s NEWS.
+
 ## Large files (Loupe2Py roadmap Phase 4 stress test)
 
 - **Reviewer 1's 11 mm Visium HD file now imports.** It failed after 96 min.

@@ -132,19 +132,36 @@ Also indebted to [Satija Lab's Seurat](https://satijalab.org/seurat/) and [10x G
 
 ## Validation
 
-`cloupe_to_seurat()` was cross-validated against the official SpaceRanger output for the same Visium HD sample (8µm bins, 19,072 features × 472,752 barcodes). Results:
+`cloupe_to_seurat()` was compared with the official Space Ranger output of two public 10x
+Genomics Visium HD samples (Space Ranger 4.0.1): what it returns against Space Ranger's own files
+for the same run, read independently (`Read10X_h5()`, `tissue_positions.parquet`,
+`cell_segmentations.geojson` via sf, `analysis/`). Every check is exact:
 
-| Check | Result |
-|---|---|
-| Barcode overlap (cloupe vs. official filtered matrix) | 100% |
-| `nCount_Spatial` exact match vs. official (not just correlated) | 100% |
-| `array_row`/`array_col` exact match vs. official `tissue_positions.parquet` | 100% (0 max difference) |
-| `pxl_row_in_fullres`/`pxl_col_in_fullres` correlation | 1.000000 |
-| `spot_diameter_fullres` vs. official `scalefactors_json.json` | exact match (1.721916) |
+| Check | Colorectal Cancer, 8 µm bins | Kidney, cell segmentation |
+|---|---|---|
+| Barcodes | identical set (516,880) | identical set (148,056) |
+| Count matrix | 0 of 9.37 billion entries differ | 0 of 2.68 billion entries differ |
+| Pixel positions | identical | cell centroids = centroids of the official polygons (≤ 1e-10 px) |
+| `array_row`/`array_col` | identical | none (cells are not on a grid) |
+| Cell polygons | — | 148,056 of 148,056 vertex-for-vertex identical |
+| Graph-based and k-means (K = 2–10) clusterings | 10 of 10 identical | 10 of 10 identical |
+| UMAP | identical to the CSV's precision | identical to the CSV's precision |
+| Full-resolution tissue image vs. the source image given to Space Ranger | 0 of 3.67 billion pixels differ | 0 of 1.44 billion pixels differ |
 
-The `array_row`/`array_col` exact match is not a rounding coincidence: Visium HD barcodes encode their own grid position directly (e.g. `s_008um_00269_00526-1` → row 269, col 526), and `cloupe_extract`'s `parse_array_position()` parses that directly rather than approximating it from pixel coordinates. This was in fact a real bug caught during development — a naive `round(pixel / bin_size_px)` reconstruction disagreed with the official grid by ~450 bins (a large, systematic offset, not boundary noise), because the stitched tissue image's pixel origin doesn't align with SpaceRanger's own coordinate reference frame. Parsing the barcode instead sidesteps that mismatch entirely. Non-HD barcodes (e.g. `cellid_...` in cell-segmentation `.cloupe` files) don't follow this convention; for those, `array_row`/`array_col` are unconditionally `(0, 0)` rather than an approximation, since cell segments aren't laid out on any fixed grid to round to.
+The grid indices are exact because Visium HD barcodes state them (`s_008um_00269_00526-1` is
+row 269, column 526), and `cloupe_extract` parses that rather than rounding pixel coordinates.
+Barcodes Space Ranger excluded from its secondary analysis (517 on the colorectal sample) get
+missing UMAP coordinates and cluster labels, flagged in `sr_in_secondary_analysis`, exactly
+matching their absence from Space Ranger's `analysis/` files. The native tissue image is stored
+losslessly in the `.cloupe`; the downsampled image the functions embed by default is a resampled
+copy of it (see [Supported data](#supported-data) for other data types).
 
-Reproduce this validation yourself (see `tests/testthat/test-integration-visium-hd.R`) by setting `LOUPE2R_TEST_DIR` to a SpaceRanger Visium HD `outs/` directory containing `cloupe_008um.cloupe` and `binned_outputs/square_008um/`, and running the package's tests.
+Every number here is regenerated from the public data by the paper's reproduction package
+([`paper/`](https://github.com/niel-infante/Loupe2Py/tree/main/paper) in Loupe2Py:
+`00_download.sh` fetches and verifies the data, `run_all.sh` rebuilds the tables and figures).
+
+The same comparisons run as opt-in tests: set `LOUPE2R_TEST_DIR=<data>/crc_dataset` and
+`LOUPE2R_CELLSEG_TEST_DIR=<data>/kidney_cellseg`, then run `devtools::test()`.
 
 ## License
 
