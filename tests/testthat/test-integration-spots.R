@@ -1,5 +1,5 @@
-# Opt-in: 55 um Visium (v1 and CytAssist) .cloupe files against Space Ranger's
-# own output, read with Seurat's own Load10X_Spatial(), on four public 10x
+# Opt-in: 55 um Visium (v1, CytAssist 6.5 mm and 11 mm) .cloupe files against Space Ranger's
+# own output, read with Seurat's own Load10X_Spatial(), on six public 10x
 # samples. Get the data with Loupe2Py's paper/00_download.sh tableS1, then:
 #   LOUPE2R_SPOTS_TEST_DIR=<data>/phase4 Rscript -e "devtools::test()"
 #
@@ -11,7 +11,8 @@ skip_if_not(nzchar(spots_dir), "Set LOUPE2R_SPOTS_TEST_DIR to run the 55 um test
 skip_if_not_installed("hdf5r")
 
 samples <- c("V1_Adult_Mouse_Brain", "Visium_FFPE_Mouse_Brain_IF",
-             "CytAssist_FFPE_Human_Breast_Cancer", "CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer")
+             "CytAssist_FFPE_Human_Breast_Cancer", "CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer",
+             "CytAssist_11mm_FFPE_Human_Kidney", "CytAssist_11mm_FFPE_Human_Lung_Cancer")
 
 for (s in samples) {
   cloupe <- file.path(spots_dir, s, paste0(s, "_cloupe.cloupe"))
