@@ -61,11 +61,12 @@
 #'
 #' @param layout_check  If TRUE (default), abort for data layouts not handled
 #'                      correctly yet: several libraries in one file
-#'                      (\code{spaceranger aggr}) and standard 55 um Visium
-#'                      spots (whose grid indices \code{array_row}/
-#'                      \code{array_col} can't be recovered; everything else
-#'                      is exact). FALSE reads them anyway, at your own risk;
-#'                      the error message says what is wrong.
+#'                      (\code{spaceranger aggr}), and standard 55 um Visium
+#'                      spots on a slide type without a grid table (grid
+#'                      indices \code{array_row}/\code{array_col} can't be
+#'                      recovered; Visium v1 and CytAssist 6.5 mm slides are
+#'                      supported). FALSE reads them anyway, at your own
+#'                      risk; the error message says what is wrong.
 #'
 #' @return A Seurat object with metadata columns \code{orig.ident},
 #'   \code{percent.mt}, \code{in_tissue}, \code{array_row},

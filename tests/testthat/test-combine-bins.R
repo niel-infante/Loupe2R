@@ -8,22 +8,18 @@
   srt <- suppressWarnings(Seurat::CreateSeuratObject(counts = mat, assay = "Spatial"))
 
   img_arr <- array(0.5, dim = c(10, 10, 3))
-  coords_df <- data.frame(
-    tissue = 1L,
-    row = seq_len(n_cells) %% 5,
-    col = seq_len(n_cells) %/% 5,
-    imagerow = stats::runif(n_cells, 0, 10),
+  # Built the way cloupe_to_seurat() builds bins (as Seurat's Read10X_Image does)
+  coords <- data.frame(
     imagecol = stats::runif(n_cells, 0, 10),
+    imagerow = stats::runif(n_cells, 0, 10),
     row.names = colnames(mat)
   )
   sfacs <- Seurat::scalefactors(spot = 1, fiducial = 1, hires = 1, lowres = 1)
-  img <- tryCatch(
-    methods::new("VisiumV2", image = img_arr, scale.factors = sfacs,
-                 coordinates = coords_df, assay = "Spatial", key = "slice1_"),
-    error = function(e)
-      methods::new("VisiumV1", image = img_arr, scale.factors = sfacs,
-                   coordinates = coords_df, assay = "Spatial", key = "slice1_")
-  )
+  fov <- SeuratObject::CreateFOV(coords, type = "centroids", radius = 1,
+                                 assay = "Spatial", key = "slice1_")
+  img <- methods::new("VisiumV2", boundaries = fov@boundaries, molecules = fov@molecules,
+                      assay = fov@assay, key = fov@key, image = img_arr,
+                      scale.factors = sfacs, coords_x_orientation = "horizontal")
   srt[["slice1"]] <- img
   Seurat::Misc(srt, "bin_size_um") <- bin_um
   srt

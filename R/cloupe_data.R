@@ -251,6 +251,9 @@
   if (!is.null(sf[["bin_size_um"]])) {
     Seurat::Misc(srt, "bin_size_um") <- sf[["bin_size_um"]]
   }
+  # 55 um Visium: which slide type's barcode -> grid table gave array_row/col.
+  if (!is.null(fmt_info$spot_slide))
+    Seurat::Misc(srt, "cloupe_spot_slide") <- fmt_info$spot_slide
 
   # ------------------------------------------------------------------
   # Cell-segmentation polygons (cell-segmentation files read with
@@ -285,40 +288,38 @@
     hires_sf <- sf[["tissue_hires_scalef"]]
     spot_d   <- sf[["spot_diameter_fullres"]]
 
-    # Store raw, unscaled fullres pixel coordinates (Seurat's own convention
-    # per GetTissueCoordinates()/Read10X_Coordinates() -- scaling to whatever
-    # raster is displayed happens at plot time, not at construction time).
-    # spot = spot_d * hires_sf: spot_d is in fullres pixel units, hires_sf
-    # rescales it to the embedded raster's own pixel units for plotting.
-    coords_df <- data.frame(
-      tissue   = 1L,
-      row      = meta$array_row,
-      col      = meta$array_col,
-      imagerow = pxl_row,
-      imagecol = pxl_col,
-      row.names = barcodes
-    )
+    # Built exactly as Seurat's own loaders build them (Read10X_Image(image.type
+    # = "VisiumV2") for bins and 55 um spots, Read10X_Segmentations() for
+    # cells), so plotting behaves the same:
+    #  - coordinates: raw full-resolution pixels, x = column, y = row;
+    #  - scale factors in Read10X_ScaleFactors()' convention: spot (and
+    #    fiducial) = the FULL-RESOLUTION diameter, hires/lowres = the embedded
+    #    raster's scale. Seurat scales both at plot time.
+    # Up to the JBT revision this used spot_d * hires_sf and fell back to a
+    # VisiumV1 without spot.radius, which drew 55 um spots almost invisibly.
     scale_facs <- Seurat::scalefactors(
-      spot     = spot_d * hires_sf,
-      fiducial = spot_d * hires_sf,
+      spot     = spot_d,
+      fiducial = spot_d,
       hires    = hires_sf,
       lowres   = sf[["tissue_lowres_scalef"]]
     )
+    key <- paste0(slice_name, "_")
     image_obj <- if (!is.null(seg)) {
       # As Read10X_Segmentations() builds it
       methods::new("VisiumV2",
                    boundaries = list(segmentations = seg, centroids = centroids_from_positions()),
                    image = img_arr, scale.factors = scale_facs, assay = assay_name,
-                   key = paste0(slice_name, "_"), coords_x_orientation = "horizontal")
-    } else tryCatch(
-      methods::new("VisiumV2", image = img_arr, scale.factors = scale_facs,
-                   coordinates = coords_df, assay = assay_name,
-                   key = paste0(slice_name, "_")),
-      error = function(e)
-        methods::new("VisiumV1", image = img_arr, scale.factors = scale_facs,
-                     coordinates = coords_df, assay = assay_name,
-                     key = paste0(slice_name, "_"))
-    )
+                   key = key, coords_x_orientation = "horizontal")
+    } else {
+      # As Read10X_Image(image.type = "VisiumV2") builds it
+      coords <- data.frame(imagecol = pxl_col[has_pos], imagerow = pxl_row[has_pos],
+                           row.names = barcodes[has_pos])
+      fov <- SeuratObject::CreateFOV(coords, type = "centroids", radius = spot_d,
+                                     assay = assay_name, key = key)
+      methods::new("VisiumV2", boundaries = fov@boundaries, molecules = fov@molecules,
+                   assay = fov@assay, key = fov@key, image = img_arr,
+                   scale.factors = scale_facs, coords_x_orientation = "horizontal")
+    }
     # Modern Seurat/SeuratObject (>= 5.4) resolves which image(s) to plot
     # per-assay automatically; no "default image" to set.
     srt[[slice_name]] <- image_obj

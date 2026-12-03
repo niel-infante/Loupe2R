@@ -27,7 +27,7 @@ cloupe_to_seurat(
 
 Imports one `.cloupe` file — Visium HD, in either binned or cell-segmentation mode — into a `Seurat` object. Calls [`cloupe_extract`](https://github.com/niel-infante/Loupe2Py/tree/main/cloupe_extract)'s `read_cloupe()` via `reticulate`, which parses the `.cloupe` file entirely in memory; nothing goes through intermediate text files. It then converts the result directly into the returned object:
 - the count matrix, as a `dgCMatrix`;
-- spatial coordinates at full precision, and the tissue image;
+- spatial coordinates at full precision, and the tissue image, as a `VisiumV2` image built the way Seurat's own `Load10X_Spatial()` builds it: spot or bin centres in full-resolution pixels, and `scale.factors$spot` the full-resolution spot (or bin) diameter, as in Space Ranger's `scalefactors_json.json`. Before the JBT revision, bins and spots got a `VisiumV1` image with `spot` pre-multiplied by the image scale;
 - UMAP and other embeddings;
 - Space Ranger graph/k-means clusterings, as `sr_`-prefixed factor columns with levels in the file's own order;
 - `sr_in_secondary_analysis`;
@@ -41,7 +41,7 @@ It also computes `nCount_<assay>`, `nFeature_<assay>` and `percent.mt`, identica
 - `include_image` — whether to reconstruct and embed the tissue image.
 - `outdir`, `keep_files` — optionally also write the extracted data as Space Ranger-convention files. `outdir` writes them there. `keep_files = TRUE` with no `outdir` writes them to a new temporary directory and keeps it. Neither is needed to build the object.
 - `condaenv` — reticulate conda environment to activate first, if not already configured.
-- `layout_check` — if `TRUE` (default), abort for layouts not handled correctly yet: spaceranger aggr (several libraries in one file) and standard 55 µm Visium spots, whose grid indices can't be recovered although everything else is exact. `FALSE` reads them anyway.
+- `layout_check` — if `TRUE` (default), abort for layouts not handled correctly yet: spaceranger aggr (several libraries in one file) and 55 µm Visium spots on a slide type without a grid table (Visium v1 and CytAssist 6.5 mm V4 slides have one), whose grid indices can't be recovered. `FALSE` reads them anyway.
 - `include_segmentation` — for cell-segmentation files, also import the exact cell polygons. They are stored as Seurat's own `Load10X_Spatial(bin.size = "polygons")` stores them: boundary `"segmentations"` of the image, for `SpatialDimPlot(plot_segmentations = TRUE)`; without an image, in an FOV of the same name. Needs `sf`. Default `TRUE`.
 - `version_check` — if `TRUE` (default), abort with an error when the file reports a `.cloupe` internal format version outside the validated set, before extracting anything. `FALSE` proceeds anyway (an R `warning()` is raised instead); you're then responsible for independently verifying the result.
 - `px_per_bin` — target tissue-image resolution, as output pixels per finest-grid bin (or per nominal 10µm cell for cell-segmentation-mode files). Default `4` keeps the reconstructed image well clear of both a Python-side crash (Pillow's decompression-bomb guard) and an R-side one (the image is held as a double-precision R array, and a very large one hits R's vector memory limit) on large capture areas. Pass `NULL` for the old, only-ever behavior: full native resolution, no resize. Ignored when `include_image = FALSE`.

@@ -2,6 +2,11 @@
 
 Work for the JBT manuscript revision; see Loupe2Py's `improvements/paper-revision-roadmap.md`. The release number is decided at release time.
 
+## Standard Visium (55 µm spots) supported, and images built as Seurat builds them (2026-12-03)
+
+- **Visium v1 and CytAssist 6.5 mm 55 µm files now import by default, exactly**, grid indices included (see `cloupe_extract`'s NEWS). On the four public samples, `cloupe_to_seurat()` matches `Seurat::Load10X_Spatial()` on Space Ranger's output: counts, grid, coordinates and spot size. New opt-in test: `LOUPE2R_SPOTS_TEST_DIR`.
+- **Fix: the tissue image of binned and 55 µm files is now a `VisiumV2` built as `Read10X_Image()` builds it.** The old code tried a `VisiumV2` with a `coordinates` slot, which `VisiumV2` does not have, and silently fell back to a `VisiumV1` whose `spot.radius` was never set. 55 µm spots were drawn almost invisibly by `SpatialDimPlot()`; Visium HD bins took the same path. `scale.factors$spot` (and `$fiducial`) now follow Seurat's convention, the full-resolution diameter; before, they were pre-multiplied by the image scale. Plots now match `Load10X_Spatial()`'s.
+
 ## Validation on public data (Loupe2Py roadmap Phase 5)
 
 - **The integration tests use public data and check equality, not correlation.** The private sample's fixture is replaced by copies of Loupe2Py's `crc_008um_expected.json` and `kidney_cell_expected.json`. Their values come from Space Ranger's own output for the public 10x Visium HD CRC and Kidney samples. Both tests require exact agreement with Space Ranger:
