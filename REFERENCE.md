@@ -31,7 +31,7 @@ Imports one `.cloupe` file — Visium HD, in either binned or cell-segmentation 
 - UMAP and other embeddings;
 - Space Ranger graph/k-means clusterings, as `sr_`-prefixed factor columns with levels in the file's own order;
 - `sr_in_secondary_analysis`;
-- any user-created Loupe Browser cell tracks, as factors with labels exactly as stored.
+- any user-created Loupe Browser cell tracks, as factors with labels exactly as stored. Column names are made syntactic with `make.names()` (a track `TRUE` becomes `TRUE.`); the original names are in `Misc(srt, "cloupe_column_names")`. Clusters renamed in Loupe Browser come as Loupe Browser stores them: a separate track `<clustering> (Override)`, next to the `sr_` column, which keeps Space Ranger's names.
 
 It also computes `nCount_<assay>`, `nFeature_<assay>` and `percent.mt`, identical to what `CreateSeuratObject()` and `PercentageFeatureSet()` give but computed without their copies of the whole matrix, and stashes `bin_size_um`, `cloupe_format_info`, `cloupe_provenance` and `cloupe_column_names` via `Seurat::Misc()` for provenance. Barcodes Space Ranger excluded from secondary analysis have `NA` embeddings and cluster labels.
 

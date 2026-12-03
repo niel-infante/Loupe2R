@@ -75,7 +75,7 @@ Files with internal format versions outside the tested set are refused before an
 
 ## What this does and does not do
 
-- Extracts counts, spatial coordinates, the tissue image, UMAP/other embeddings, Space Ranger clusterings (prefixed `sr_`), and any user-created Loupe Browser cell tracks. Labels come through exactly as stored, commas and leading zeros included.
+- Extracts counts, spatial coordinates, the tissue image, UMAP/other embeddings, Space Ranger clusterings (prefixed `sr_`), and any user-created Loupe Browser cell tracks. Labels come through exactly as stored, commas and leading zeros included; checked against Loupe Browser 9.1.0's own export. Clusters renamed in Loupe Browser come as Loupe Browser stores them: a separate track `<clustering> (Override)`, next to the `sr_` column, which keeps Space Ranger's names.
 - For cell-segmentation files, also the exact cell polygons (`include_segmentation = TRUE`, the default; needs `sf`).
 - Captures **one** bin resolution per `.cloupe` file — use `combine_cloupe_bins()` if you need more than one.
 - Reflects whatever default, unfiltered pipeline output Loupe Browser was showing — not your own QC, filtering, or normalization choices.
