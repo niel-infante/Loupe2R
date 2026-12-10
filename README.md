@@ -119,7 +119,7 @@ Validated format versions: container `9.0.0` and `8.0.0` (Visium HD; Space Range
 
 ### Tissue image resolution
 
-The tissue image is reconstructed at a caller-controlled resolution, not always native. `cloupe_to_seurat()`'s `px_per_bin` (default `4`) sets the target resolution as output pixels per finest-grid bin (or nominal 10µm cell for cell-segmentation-mode files). A large Visium HD capture area's native resolution can run into several billion pixels — confirmed directly to crash R outright (the image is held as a double-precision array; R's vector memory limit) — so native resolution is no longer the default. Pass `px_per_bin = NULL` to opt back into full native-resolution reconstruction. `scale.factors$hires`/`$lowres` on the embedded image reflect the real resize ratio now (previously always `1.0`).
+The tissue image is reconstructed at a caller-controlled resolution, not always native. `cloupe_to_seurat()`'s `um_per_px` (default `2`) sets it in microns per pixel, the same for every data layout. A large Visium HD capture area's native resolution can run into several billion pixels — confirmed directly to crash R outright (the image is held as a double-precision array; R's vector memory limit) — so native resolution is not the default. Pass `um_per_px = NULL` for full native resolution. `scale.factors$hires`/`$lowres` on the embedded image give the real resize ratio. Space Ranger's own `tissue_hires_image.png` is capped in pixels (6000 px on the long side for Visium HD, 2000 for standard Visium), so its resolution varies: 0.5–5.7 µm per pixel on the public samples checked. Before 1.0.0 the parameter was `px_per_bin` (pixels per bin; default 4).
 
 ### AGPL dependency
 

@@ -2,6 +2,10 @@
 
 Work for the JBT manuscript revision; see Loupe2Py's `improvements/paper-revision-roadmap.md`. The release number is decided at release time.
 
+## Image resolution in microns per pixel (breaking; 2026-12-10)
+
+- **`cloupe_to_seurat()`'s `px_per_bin` is replaced by `um_per_px` (default 2), and `estimate_image_memory()` takes and reports `um_per_px`**: the embedded image is 2 µm per pixel for every layout. Unchanged for Visium HD bins; finer for cell segmentation (2.5 → 2.0 µm/px) and for 55 µm spots (~16 → 2.0 µm/px, previously coarser than Space Ranger's own hires image). See `cloupe_extract`'s NEWS.
+
 ## Standard Visium (55 µm spots) supported, and images built as Seurat builds them (2026-12-03)
 
 - **Visium v1 and CytAssist 6.5 mm and 11 mm 55 µm files now import by default, exactly**, grid indices included (see `cloupe_extract`'s NEWS). On the four public samples, `cloupe_to_seurat()` matches `Seurat::Load10X_Spatial()` on Space Ranger's output: counts, grid, coordinates and spot size. New opt-in test: `LOUPE2R_SPOTS_TEST_DIR`.

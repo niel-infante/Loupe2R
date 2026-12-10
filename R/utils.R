@@ -27,7 +27,7 @@
 #'
 #' Internal. `results` is what reticulate hands back from
 #' `cloupe_extract$estimate_image_memory()`: a list of named lists, one per
-#' requested px_per_bin, each with `px_per_bin` (NULL for native),
+#' requested um_per_px, each with `um_per_px` (NULL for native),
 #' `image_size` (a 2-element width/height list), `clamped_to_native`,
 #' `python_peak_gb`, `r_reload_peak_gb`. Kept separate from
 #' `estimate_image_memory()` itself so this reshape step is testable without
@@ -35,15 +35,15 @@
 #'
 #' @param results List of named lists, as returned by
 #'   `cloupe_extract$estimate_image_memory()`.
-#' @return A data.frame with columns `px_per_bin` (NA = native),
+#' @return A data.frame with columns `um_per_px` (NA = native),
 #'   `image_width`, `image_height`, `clamped_to_native`, `python_peak_gb`,
 #'   `r_reload_peak_gb`.
 #' @noRd
 .image_memory_table <- function(results) {
   data.frame(
-    px_per_bin = vapply(
+    um_per_px = vapply(
       results,
-      function(r) if (is.null(r$px_per_bin)) NA_real_ else as.numeric(r$px_per_bin),
+      function(r) if (is.null(r$um_per_px)) NA_real_ else as.numeric(r$um_per_px),
       numeric(1)
     ),
     image_width       = vapply(results, function(r) r$image_size[[1]], numeric(1)),

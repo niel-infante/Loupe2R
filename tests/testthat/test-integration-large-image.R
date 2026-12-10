@@ -1,5 +1,5 @@
 # Opt-in: real-data regression guard for the R-side crash that motivated the
-# px_per_bin fix -- png::readPNG() expanding a native-resolution tissue image
+# um_per_px fix -- png::readPNG() expanding a native-resolution tissue image
 # to double precision and hitting R's 30 GB vector memory limit. Not run by
 # default (the ~7.6 GB .cloupe file isn't committed to this repo) -- set
 # LOUPE2R_LARGE_IMAGE_TEST_DIR to a directory containing cloupe_008um.cloupe
@@ -12,8 +12,8 @@ skip_if_not(nzchar(test_dir), "Set LOUPE2R_LARGE_IMAGE_TEST_DIR to run the large
 cloupe_file <- file.path(test_dir, "cloupe_008um.cloupe")
 skip_if_not(file.exists(cloupe_file), paste("cloupe_008um.cloupe not found in", test_dir))
 
-test_that("cloupe_to_seurat with default px_per_bin completes and embeds a small image", {
-  # Default px_per_bin -- caller passes nothing. This is the direct
+test_that("cloupe_to_seurat with default um_per_px completes and embeds a small image", {
+  # Default um_per_px -- caller passes nothing. This is the direct
   # regression test for the R-side png::readPNG() crash already reproduced
   # against this exact file at native resolution: proves the new safe
   # default alone prevents it, with zero caller changes required.

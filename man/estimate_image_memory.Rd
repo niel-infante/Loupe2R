@@ -6,7 +6,7 @@
 \usage{
 estimate_image_memory(
   cloupe_path,
-  px_per_bin = list(NULL, 16, 8, 4, 2, 1),
+  um_per_px = list(NULL, 0.5, 1, 2, 4, 8),
   version_check = TRUE,
   condaenv = NULL
 )
@@ -14,12 +14,13 @@ estimate_image_memory(
 \arguments{
 \item{cloupe_path}{Path to the .cloupe file.}
 
-\item{px_per_bin}{Candidate resolutions to report on, as a list (not a
-plain numeric vector -- one candidate can be
-\code{NULL} for native resolution, which a numeric
-vector can't hold alongside numbers). Default
-\code{list(NULL, 16, 8, 4, 2, 1)}, in the same units
-as \code{cloupe_to_seurat()}'s \code{px_per_bin}.}
+\item{um_per_px}{Candidate resolutions to report on, in microns per
+pixel, as a list (not a plain numeric vector -- one
+candidate can be \code{NULL} for native resolution,
+which a numeric vector can't hold alongside numbers).
+Default \code{list(NULL, 0.5, 1, 2, 4, 8)}, in the
+same units as \code{cloupe_to_seurat()}'s
+\code{um_per_px}.}
 
 \item{version_check}{If TRUE (default), abort with an error when the
 file's internal .cloupe format version(s) haven't
@@ -30,9 +31,9 @@ output. Same meaning as \code{cloupe_to_seurat()}'s.}
 estimate (NULL = use current reticulate Python).}
 }
 \value{
-A data.frame with one row per requested \code{px_per_bin}:
+A data.frame with one row per requested \code{um_per_px}:
 \describe{
-\item{px_per_bin}{The requested value (\code{NA} for native).}
+\item{um_per_px}{The requested value (\code{NA} for native).}
 \item{image_width, image_height}{The resulting image dimensions.}
 \item{clamped_to_native}{TRUE if this request was coarser than the
 file's native resolution already is, so no downsampling actually
@@ -44,7 +45,7 @@ array, in GB -- the tighter constraint in practice.}
 }
 \description{
 Scopes the memory tissue-image reconstruction and reload will need at a
-range of \code{px_per_bin} choices, without doing a real extraction.
+range of \code{um_per_px} choices, without doing a real extraction.
 Calls \code{cloupe_extract}'s own \code{estimate_image_memory()} (Python)
 via reticulate, which opens the file with the count matrix itself
 skipped entirely and reads only the tile-pyramid's index metadata --
@@ -59,7 +60,7 @@ few-hundred-thousand-barcode range has been measured at about 7 GB max
 RSS regardless (the public CRC sample: 516,880 bins, 217 M nonzero
 counts, \code{cloupe_to_seurat()} without the image).
 The image is the part a caller actually has a lever over via
-\code{px_per_bin}, which is what this function reports on.
+\code{um_per_px}, which is what this function reports on.
 
 Two memory numbers are reported per resolution, since they come from two
 different, separately crash-prone steps: \code{python_peak_gb} is
@@ -69,7 +70,7 @@ pixel channel) the image becomes in this package's Seurat object -- the
 tighter constraint in practice, and the step that has actually crashed on
 a real oversized image (then via \code{png::readPNG()}; the image is now
 converted from Python in row blocks, so the final array is the peak) (see this package's own
-\code{px_per_bin} documentation on \code{\link{cloupe_to_seurat}}).
+\code{um_per_px} documentation on \code{\link{cloupe_to_seurat}}).
 Both are approximations from a formula, not profiled measurements.
 }
 \examples{

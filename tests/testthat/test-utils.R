@@ -31,11 +31,11 @@ test_that(".derive_sample_name handles a path with no extension", {
 
 # .image_memory_table -- fake results shaped exactly as reticulate hands
 # back cloupe_extract$estimate_image_memory()'s Python list-of-dicts: NULL
-# for native px_per_bin, image_size as a 2-element list (Python tuples
+# for native um_per_px, image_size as a 2-element list (Python tuples
 # convert to R lists, not vectors).
-.fake_image_memory_result <- function(px_per_bin, w, h, clamped, py_gb, r_gb) {
+.fake_image_memory_result <- function(um_per_px, w, h, clamped, py_gb, r_gb) {
   list(
-    px_per_bin = px_per_bin,
+    um_per_px = um_per_px,
     image_size = list(w, h),
     clamped_to_native = clamped,
     python_peak_gb = py_gb,
@@ -43,17 +43,17 @@ test_that(".derive_sample_name handles a path with no extension", {
   )
 }
 
-test_that(".image_memory_table converts NULL px_per_bin to NA", {
+test_that(".image_memory_table converts NULL um_per_px to NA", {
   results <- list(
     .fake_image_memory_result(NULL, 75250, 48740, FALSE, 22.01, 88.02),
-    .fake_image_memory_result(4, 10298, 6670, FALSE, 1.38, 1.65)
+    .fake_image_memory_result(2, 10298, 6670, FALSE, 1.38, 1.65)
   )
   tbl <- .image_memory_table(results)
-  expect_equal(tbl$px_per_bin, c(NA_real_, 4))
+  expect_equal(tbl$um_per_px, c(NA_real_, 2))
 })
 
 test_that(".image_memory_table unpacks image_size into width/height columns", {
-  results <- list(.fake_image_memory_result(4, 10298, 6670, FALSE, 1.38, 1.65))
+  results <- list(.fake_image_memory_result(2, 10298, 6670, FALSE, 1.38, 1.65))
   tbl <- .image_memory_table(results)
   expect_equal(tbl$image_width, 10298)
   expect_equal(tbl$image_height, 6670)
@@ -62,13 +62,13 @@ test_that(".image_memory_table unpacks image_size into width/height columns", {
 test_that(".image_memory_table preserves row order and all columns", {
   results <- list(
     .fake_image_memory_result(NULL, 100, 100, FALSE, 1, 2),
-    .fake_image_memory_result(16, 90, 90, FALSE, 0.9, 1.8),
-    .fake_image_memory_result(1, 10, 10, TRUE, 0.01, 0.02)
+    .fake_image_memory_result(1, 90, 90, FALSE, 0.9, 1.8),
+    .fake_image_memory_result(8, 10, 10, TRUE, 0.01, 0.02)
   )
   tbl <- .image_memory_table(results)
   expect_equal(nrow(tbl), 3)
-  expect_equal(tbl$px_per_bin, c(NA_real_, 16, 1))
+  expect_equal(tbl$um_per_px, c(NA_real_, 1, 8))
   expect_equal(tbl$clamped_to_native, c(FALSE, FALSE, TRUE))
-  expect_named(tbl, c("px_per_bin", "image_width", "image_height",
+  expect_named(tbl, c("um_per_px", "image_width", "image_height",
                        "clamped_to_native", "python_peak_gb", "r_reload_peak_gb"))
 })

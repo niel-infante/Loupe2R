@@ -32,9 +32,9 @@
 #'                      \code{Seurat::Misc(srt, "cloupe_format_info")}) -- you
 #'                      are then responsible for independently verifying the
 #'                      result before trusting it.
-#' @param px_per_bin    Target tissue-image resolution, as output pixels per
-#'                      finest-grid bin (or per nominal 10um cell for
-#'                      cell-segmentation-mode files). Default 4 keeps the
+#' @param um_per_px     Target tissue-image resolution, in microns per
+#'                      pixel, the same for every data layout (Visium HD
+#'                      bins and cells, 55 um spots). Default 2 keeps the
 #'                      reconstructed image well clear of both a Python-side
 #'                      crash (Pillow's decompression-bomb guard tripping on
 #'                      reload) and an R-side one (the image is held in R as
@@ -111,7 +111,7 @@ cloupe_to_seurat <- function(
   keep_files    = FALSE,
   condaenv      = NULL,
   version_check = TRUE,
-  px_per_bin    = 4,
+  um_per_px     = 2,
   include_segmentation = TRUE,
   layout_check  = TRUE
 ) {
@@ -129,10 +129,10 @@ cloupe_to_seurat <- function(
   # the 11 mm Visium HD file). version_check = TRUE (default) raises
   # a Python UnvalidatedFormatVersionError -- propagated by reticulate as an
   # R error -- if the file reports a .cloupe format version outside the
-  # validated set. px_per_bin = NULL becomes Python None: native resolution.
+  # validated set. um_per_px = NULL becomes Python None: native resolution.
   d <- cloupe_extract$read_cloupe(
     cloupe_path, include_image = include_image, version_check = version_check,
-    px_per_bin = px_per_bin, include_boundaries = include_segmentation,
+    um_per_px = um_per_px, include_boundaries = include_segmentation,
     layout_check = layout_check, extra_bytes_per_nonzero = 8L,
     extra_bytes_per_cell = if (include_segmentation) 6000L else 0L
   )

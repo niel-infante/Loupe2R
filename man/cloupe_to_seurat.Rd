@@ -14,7 +14,7 @@ cloupe_to_seurat(
   keep_files = FALSE,
   condaenv = NULL,
   version_check = TRUE,
-  px_per_bin = 4,
+  um_per_px = 2,
   include_segmentation = TRUE,
   layout_check = TRUE
 )
@@ -55,9 +55,9 @@ raised and the detected versions are still stashed via
 are then responsible for independently verifying the
 result before trusting it.}
 
-\item{px_per_bin}{Target tissue-image resolution, as output pixels per
-finest-grid bin (or per nominal 10um cell for
-cell-segmentation-mode files). Default 4 keeps the
+\item{um_per_px}{Target tissue-image resolution, in microns per
+pixel, the same for every data layout (Visium HD
+bins and cells, 55 um spots). Default 2 keeps the
 reconstructed image well clear of both a Python-side
 crash (Pillow's decompression-bomb guard tripping on
 reload) and an R-side one (the image is held in R as

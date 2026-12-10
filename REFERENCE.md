@@ -19,7 +19,7 @@ cloupe_to_seurat(
   keep_files    = FALSE,
   condaenv      = NULL,
   version_check = TRUE,
-  px_per_bin    = 4,
+  um_per_px     = 2,
   include_segmentation = TRUE,
   layout_check  = TRUE
 )
@@ -44,7 +44,7 @@ It also computes `nCount_<assay>`, `nFeature_<assay>` and `percent.mt`, identica
 - `layout_check` — if `TRUE` (default), abort for layouts not handled correctly yet: spaceranger aggr (several libraries in one file) and 55 µm Visium spots on a slide type without a grid table (Visium v1, CytAssist 6.5 mm V4 and 11 mm V5 slides have one: every standard Visium slide type), whose grid indices can't be recovered. `FALSE` reads them anyway.
 - `include_segmentation` — for cell-segmentation files, also import the exact cell polygons. They are stored as Seurat's own `Load10X_Spatial(bin.size = "polygons")` stores them: boundary `"segmentations"` of the image, for `SpatialDimPlot(plot_segmentations = TRUE)`; without an image, in an FOV of the same name. Needs `sf`. Default `TRUE`.
 - `version_check` — if `TRUE` (default), abort with an error when the file reports a `.cloupe` internal format version outside the validated set, before extracting anything. `FALSE` proceeds anyway (an R `warning()` is raised instead); you're then responsible for independently verifying the result.
-- `px_per_bin` — target tissue-image resolution, as output pixels per finest-grid bin (or per nominal 10µm cell for cell-segmentation-mode files). Default `4` keeps the reconstructed image well clear of both a Python-side crash (Pillow's decompression-bomb guard) and an R-side one (the image is held as a double-precision R array, and a very large one hits R's vector memory limit) on large capture areas. Pass `NULL` for the old, only-ever behavior: full native resolution, no resize. Ignored when `include_image = FALSE`.
+- `um_per_px` — target tissue-image resolution in microns per pixel, the same for every data layout (Visium HD bins and cells, 55 µm spots). Default `2` keeps the reconstructed image well clear of both a Python-side crash (Pillow's decompression-bomb guard) and an R-side one (the image is held as a double-precision R array, and a very large one hits R's vector memory limit) on large capture areas. Pass `NULL` for full native resolution, no resize. Ignored when `include_image = FALSE`. Before 1.0.0 this was `px_per_bin` (pixels per bin; default 4, which on 8 µm bins is the same 2 µm per pixel).
 
 Before reading, it prints an estimate of the time and memory the whole import needs. It counts R's own copy of the counts (double values; while converting, about 16 bytes per nonzero count, half of it Python's) and, with `include_segmentation`, what Seurat's polygon objects cost (~6 KB per cell at the peak). A warning is printed when the estimate exceeds 75% of the machine's RAM. Per-step timings follow.
 
