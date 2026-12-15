@@ -133,18 +133,29 @@
 
 #' Cell-segmentation polygons (CloupeData$cell_boundaries) -> Segmentation
 #'
-#' Built the way Seurat's own Visium HD loader builds it
-#' (Load10X_Spatial(bin.size = "polygons") -> Read10X_Segmentations()): sf
-#' polygons -> CreateSegmentation(compact = TRUE). Coordinates are native
-#' full-resolution image pixels (x = column, y = row), the frame of
-#' Space Ranger's cell_segmentations.geojson and of
-#' pxl_col_in_fullres/pxl_row_in_fullres. ~10 s and ~90 MB for ~150k cells.
+#' The same object Seurat's own Visium HD loader builds
+#' (Load10X_Spatial(bin.size = "polygons") -> Read10X_Segmentations() ->
+#' CreateSegmentation(<sf>, compact = TRUE)), built without going through sf.
+#' With compact = TRUE, SeuratObject's sf method only flattens the polygons
+#' back to a data.frame(x, y, cell) -- one row per vertex, cell = the
+#' polygon's barcode -- and passes that to the data.frame method, which
+#' stores it as-is. We already hold exactly those vertex arrays, so we build
+#' that data.frame directly: same columns, order and types, so the result is
+#' identical() to the sf route (checked on the public Kidney sample), about
+#' 1 s instead of ~5 s for ~150k cells (one sf polygon per cell, then
+#' st_coordinates() to undo them).
 #'
-#' The sf route matters: CreateSegmentation(<data.frame>, compact = TRUE)
-#' is as cheap but cannot be plotted -- both SpatialDimPlot() and
-#' ImageDimPlot() fail on it ("non-numeric argument to binary operator",
-#' "replacement has 1 row, data has 0"; SeuratObject 5.4.0, Seurat 5.6.0) --
-#' and compact = FALSE took ~20 s and ~0.8 GB.
+#' Coordinates are native full-resolution image pixels (x = column,
+#' y = row), the frame of Space Ranger's cell_segmentations.geojson and of
+#' pxl_col_in_fullres/pxl_row_in_fullres. Rings are closed (last vertex =
+#' first), as in the GeoJSON.
+#'
+#' Not the same as a hand-built data.frame of another shape:
+#' CreateSegmentation(<data.frame>, compact = TRUE) with other columns,
+#' column order or a factor cell column could not be plotted --
+#' SpatialDimPlot() and ImageDimPlot() failed ("non-numeric argument to
+#' binary operator", "replacement has 1 row, data has 0"; SeuratObject
+#' 5.4.0, Seurat 5.6.0) -- and compact = FALSE took ~20 s and ~0.8 GB.
 #' @noRd
 .segmentation_from_py <- function(d, barcodes) {
   b <- d$cell_boundaries
@@ -152,17 +163,12 @@
   offs <- .py(b$offsets); dim(offs) <- NULL
   x <- .py(b$x); dim(x) <- NULL
   y <- .py(b$y); dim(y) <- NULL
-  xy <- cbind(x, y)
-  rm(x, y)
-  starts <- offs[-length(offs)] + 1
-  ends <- offs[-1]
-  geoms <- sf::st_sfc(
-    lapply(seq_along(starts), function(k) sf::st_polygon(list(xy[starts[k]:ends[k], , drop = FALSE]))),
-    crs = sf::st_crs(NA)
-  )
-  SeuratObject::CreateSegmentation(
-    sf::st_sf(barcodes = barcodes[bidx + 1L], geometry = geoms), compact = TRUE
-  )
+  n_vertices <- diff(offs)
+  stopifnot(length(n_vertices) == length(bidx), sum(n_vertices) == length(x))
+  coords <- data.frame(x = as.double(x), y = as.double(y),
+                       cell = rep(barcodes[bidx + 1L], times = n_vertices),
+                       stringsAsFactors = FALSE)
+  SeuratObject::CreateSegmentation(coords, compact = TRUE)
 }
 
 #' Build the Seurat object from a (Python) CloupeData

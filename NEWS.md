@@ -2,6 +2,10 @@
 
 Work for the JBT manuscript revision; see Loupe2Py's `improvements/paper-revision-roadmap.md`. The release number is decided at release time.
 
+## Cell-segmentation polygons built without sf (2026-12-15)
+
+- **Cell-segmentation files import ~4 s faster.** The polygons were built as one `sf` polygon per cell, which SeuratObject's `CreateSegmentation(compact = TRUE)` then flattened straight back to a vertex table. They are now built directly as that vertex table. The `Segmentation` object is `identical()` to before (checked on the public Kidney sample: 148,056 cells, 3.2 M vertices). On the Kidney sample, `cloupe_to_seurat(include_image = FALSE)` takes ~12.7 s instead of ~16.7 s, and building the polygons takes 0.1 s instead of 5–8 s (timings on a busy machine; Table 2 to be re-run).
+
 ## Image resolution in microns per pixel (breaking; 2026-12-10)
 
 - **`cloupe_to_seurat()`'s `px_per_bin` is replaced by `um_per_px` (default 2), and `estimate_image_memory()` takes and reports `um_per_px`**: the embedded image is 2 µm per pixel for every layout. Unchanged for Visium HD bins; finer for cell segmentation (2.5 → 2.0 µm/px) and for 55 µm spots (~16 → 2.0 µm/px, previously coarser than Space Ranger's own hires image). See `cloupe_extract`'s NEWS.
